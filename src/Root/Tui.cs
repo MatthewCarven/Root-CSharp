@@ -365,7 +365,8 @@ internal sealed partial class Terminal : IDisposable
         }
         var t = new Terminal(input, output, inMode, outMode);
         // The alternate screen keeps the shell's own screen as it was; autowrap off.
-        t.Write("\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m\x1b[2J");
+        // ESC[H ESC[J clears in place: Windows Terminal answers ESC[2J by pushing the page into its history.
+        t.Write("\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m\x1b[H\x1b[J");
         // Ctrl+Break still ends the program (Ctrl+C is just a key now): put the console back first.
         t._breakHandler = PosixSignalRegistration.Create(PosixSignal.SIGQUIT, _ => t.Dispose());
         return t;
@@ -443,7 +444,7 @@ internal sealed partial class Terminal : IDisposable
         var sb = new StringBuilder("\x1b[?25l");
         if (_shown is null || _shown.Length != canvas.Height || _shownWidth != canvas.Width)
         {
-            sb.Append("\x1b[0m\x1b[2J");
+            sb.Append("\x1b[0m\x1b[H\x1b[J");
             _shown = new string[canvas.Height];
             _shownWidth = canvas.Width;
         }
