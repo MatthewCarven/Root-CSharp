@@ -16,8 +16,8 @@ internal sealed class HistoryEntry(string path, double freq, double lastSeen)
 /// rank is log(1 + visits) times a weight for how recent the last visit was.
 /// </summary>
 /// <remarks>
-/// The file's "launches" section (files the Python version opened from its preview pane)
-/// is read and written back unchanged, so the Python version can still use it.
+/// The file's "launches" section holds files opened from the picker's right-hand pane,
+/// in the same form the Python version writes them.
 /// </remarks>
 internal sealed class History
 {
@@ -156,18 +156,26 @@ internal sealed class History
     // ----- updates -----
 
     /// <summary>Records a visit to a folder: one more visit, last seen now.</summary>
-    public void Visit(string path, double? now = null)
+    public void Visit(string path, double? now = null) => Bump(Entries, path, now);
+
+    /// <summary>
+    /// Records a file opened from the picker's right-hand pane, in the "launches" section,
+    /// as the Python version does. Launches never rank as folders to go to.
+    /// </summary>
+    public void RecordLaunch(string path, double? now = null) => Bump(Launches, path, now);
+
+    private static void Bump(OrderedDictionary<string, HistoryEntry> store, string path, double? now)
     {
         var key = PathUtil.Resolve(path);
         var ts = now ?? UnixNow();
-        if (Entries.TryGetValue(key, out var e))
+        if (store.TryGetValue(key, out var e))
         {
             e.Freq += 1.0;
             e.LastSeen = ts;
         }
         else
         {
-            Entries[key] = new HistoryEntry(key, 1.0, ts);
+            store[key] = new HistoryEntry(key, 1.0, ts);
         }
     }
 

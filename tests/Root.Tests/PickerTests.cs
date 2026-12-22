@@ -1,0 +1,480 @@
+using Root;
+
+namespace Root.Tests;
+
+/// <summary>The picker's keys and drawing, without a console. The console itself is in
+/// PickerConsoleTests.</summary>
+public class PickerTests
+{
+    private sealed class Setup : IDisposable
+    {
+        public TempDir Tmp { get; } = new();
+        public List<string> Opened { get; } = [];
+        public string? OpenError { get; set; }
+
+        public Bookmarks Bookmarks => Bookmarks.Load(Tmp.Paths.BookmarksFile);
+        public History History => History.Load(Tmp.Paths.HistoryFile);
+
+        public Picker Picker(string? start = null) =>
+            new(new Config(), Bookmarks, History, start ?? Tmp.Root, path =>
+            {
+                Opened.Add(path);
+                return OpenError;
+            });
+
+        public void Dispose() => Tmp.Dispose();
+    }
+
+    private static void Type(Picker p, string text)
+    {
+        foreach (var ch in text)
+            p.Handle(KeyPress.Text(ch));
+    }
+
+    private static void Press(Picker p, int vk, int times = 1, bool shift = false)
+    {
+        for (var i = 0; i < times; i++)
+            p.Handle(KeyPress.Of(vk, shift));
+    }
+
+    private static string Screen(Picker p, int width = 80, int height = 20)
+    {
+        var c = new Canvas(width, height);
+        p.Render(c);
+        return string.Join("\n", Enumerable.Range(0, height).Select(c.Row));
+    }
+
+    [Fact]
+    public void The_highlight_starts_on_the_first_real_row()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        s.Tmp.Dir("beta");
+        var p = s.Picker();
+        Assert.Equal([".", "..", "alpha", "beta"], p.Rows.Select(r => r.Label));
+        Assert.Equal("alpha", p.Current!.Label);
+    }
+
+    [Fact]
+    public void After_browsing_elsewhere_the_highlight_starts_on_dot()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        Press(p, KeyPress.Left);
+        Assert.Equal(PathUtil.Parent(s.Tmp.Root), p.BrowseDir);
+        Assert.True(p.Current!.IsSelfEntry);
+    }
+
+    [Fact]
+    public void Enter_goes_to_the_highlighted_folder_and_records_the_visit()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        Press(p, KeyPress.Enter);
+        Assert.True(p.Done);
+        Assert.Equal(alpha, p.Chosen);
+        Assert.True(s.History.Entries.ContainsKey(alpha));
+    }
+
+    [Fact]
+    public void Typing_filters_the_list_and_enter_takes_the_best_match()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var beta = s.Tmp.Dir("beta");
+        var p = s.Picker();
+        Type(p, "bet");
+        Assert.Equal("bet", p.Query);
+        Assert.Equal(beta, p.Current!.Path);
+        Press(p, KeyPress.Enter);
+        Assert.Equal(beta, p.Chosen);
+    }
+
+    [Fact]
+    public void Enter_on_dotdot_browses_up_instead_of_choosing()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        Press(p, KeyPress.Up);
+        Assert.True(p.Current!.IsParentEntry);
+        Press(p, KeyPress.Enter);
+        Assert.False(p.Done);
+        Assert.Equal(PathUtil.Parent(s.Tmp.Root), p.BrowseDir);
+    }
+
+    [Fact]
+    public void Enter_on_dot_chooses_the_folder_being_browsed()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        s.Tmp.Dir("alpha", "inner");
+        var p = s.Picker();
+        Press(p, KeyPress.Right); // into alpha: the highlight is now on "."
+        Assert.Equal(alpha, p.BrowseDir);
+        Press(p, KeyPress.Enter);
+        Assert.Equal(alpha, p.Chosen);
+    }
+
+    [Fact]
+    public void Right_at_the_end_of_the_search_browses_into_the_folder()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        s.Tmp.Dir("alpha", "inner");
+        var p = s.Picker();
+        Type(p, "alp");
+        Press(p, KeyPress.Right);
+        Assert.Equal(alpha, p.BrowseDir);
+        Assert.Equal("", p.Query);
+        Assert.Contains(p.Rows, r => r.Label == "inner");
+    }
+
+    [Fact]
+    public void Left_and_right_inside_the_search_text_move_the_caret()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        Type(p, "alp");
+        Press(p, KeyPress.Left, 3);
+        Assert.Equal(s.Tmp.Root, p.BrowseDir); // the caret moved; nothing was browsed
+        Press(p, KeyPress.Right);
+        Assert.Equal(s.Tmp.Root, p.BrowseDir);
+        Press(p, KeyPress.Left, 2); // back to the start, then one more goes up
+        Assert.Equal(PathUtil.Parent(s.Tmp.Root), p.BrowseDir);
+        Assert.Equal("", p.Query);
+    }
+
+    [Fact]
+    public void Shift_arrows_only_move_the_caret()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        Press(p, KeyPress.Left, shift: true);
+        Press(p, KeyPress.Right, shift: true);
+        Assert.Equal(s.Tmp.Root, p.BrowseDir);
+    }
+
+    [Fact]
+    public void Up_down_and_paging_stay_inside_the_list()
+    {
+        using var s = new Setup();
+        for (var i = 0; i < 30; i++)
+            s.Tmp.Dir($"d{i:00}");
+        var p = s.Picker();
+        Press(p, KeyPress.Up, 5);
+        Assert.Equal(0, p.Selected);
+        Press(p, KeyPress.PageDown, 10);
+        Assert.Equal(p.Rows.Count - 1, p.Selected);
+        Assert.Contains("d29", Screen(p, 80, 12)); // scrolled so the highlight shows
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Esc_or_ctrl_c_quits_without_choosing(bool ctrlC)
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        p.Handle(ctrlC ? KeyPress.CtrlKey('c') : KeyPress.Of(KeyPress.Escape));
+        Assert.True(p.Done);
+        Assert.Null(p.Chosen);
+        Assert.False(File.Exists(s.Tmp.Paths.HistoryFile));
+    }
+
+    [Fact]
+    public void Ctrl_b_names_and_saves_a_bookmark()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        p.Handle(KeyPress.CtrlKey('b'));
+        Assert.Equal(alpha, p.BookmarkPath);
+        Assert.Equal("alpha", p.BookmarkName);
+        Assert.Contains("name: alpha", Screen(p));
+        Type(p, "2");
+        Press(p, KeyPress.Enter);
+        Assert.Null(p.BookmarkPath);
+        Assert.Equal(alpha, s.Bookmarks.Get("alpha2"));
+        Assert.Contains(p.Rows, r => r.Source == Source.Bookmark && r.Label == "alpha2");
+    }
+
+    [Fact]
+    public void Esc_while_naming_a_bookmark_cancels_the_bookmark_not_the_picker()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        p.Handle(KeyPress.CtrlKey('b'));
+        Press(p, KeyPress.Escape);
+        Assert.Null(p.BookmarkPath);
+        Assert.False(p.Done);
+        Assert.False(File.Exists(s.Tmp.Paths.BookmarksFile));
+    }
+
+    [Fact]
+    public void Ctrl_b_on_a_bookmark_says_it_is_one_already()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        var b = s.Bookmarks;
+        b.Add("a", alpha);
+        b.Save();
+        var p = s.Picker();
+        Assert.Equal(Source.Bookmark, p.Current!.Source);
+        p.Handle(KeyPress.CtrlKey('b'));
+        Assert.Null(p.BookmarkPath);
+        Assert.Contains("already a bookmark", p.Message);
+    }
+
+    [Fact]
+    public void Ctrl_d_removes_a_bookmark_then_forgets_a_recent_folder()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        var beta = s.Tmp.Dir("beta");
+        var b = s.Bookmarks;
+        b.Add("a", alpha);
+        b.Save();
+        var h = s.History;
+        h.Visit(beta);
+        h.Save();
+        var p = s.Picker();
+        Assert.Equal(["*a", "~" + beta], p.Rows.Skip(2).Take(2).Select(r => $"{r.Icon}{r.Label}"));
+
+        p.Handle(KeyPress.CtrlKey('d'));
+        Assert.Null(s.Bookmarks.Get("a"));
+        Assert.Equal(Source.Recent, p.Current!.Source); // the highlight stays in place
+
+        p.Handle(KeyPress.CtrlKey('h')); // the same, by its other name
+        Assert.False(s.History.Entries.ContainsKey(beta));
+        Assert.False(p.Done);
+    }
+
+    [Fact]
+    public void Ctrl_d_on_a_subfolder_explains_what_it_removes()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        p.Handle(KeyPress.CtrlKey('d'));
+        Assert.Contains("nothing to remove", p.Message);
+        Assert.True(Directory.Exists(Path.Join(s.Tmp.Root, "alpha")));
+    }
+
+    [Fact]
+    public void Backspace_is_not_ctrl_h()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        var h = s.History;
+        h.Visit(alpha);
+        h.Save();
+        var p = s.Picker();
+        Type(p, "al");
+        Press(p, KeyPress.Back);
+        Assert.Equal("a", p.Query);
+        Assert.True(s.History.Entries.ContainsKey(alpha));
+    }
+
+    private static (Setup S, string Alpha, string Notes) PaneSetup()
+    {
+        var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        s.Tmp.Dir("alpha", "sub");
+        var notes = Path.Join(alpha, "notes.txt");
+        File.WriteAllText(notes, "x");
+        s.Tmp.Dir("beta");
+        return (s, alpha, notes);
+    }
+
+    [Fact]
+    public void The_pane_lists_the_highlighted_folder_folders_first()
+    {
+        var (s, alpha, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        var screen = Screen(p);
+        Assert.Equal(alpha, p.ListingFolder);
+        Assert.Equal(["sub/", "notes.txt"], p.Listing.Select(e => e.Name));
+        Assert.Contains(@"sub\", screen);
+        Assert.Contains("notes.txt", screen);
+    }
+
+    [Fact]
+    public void Tab_into_the_pane_and_enter_opens_a_file_and_stays_open()
+    {
+        var (s, alpha, notes) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Tab);
+        Assert.Equal(PickerFocus.Pane, p.Focus);
+        Press(p, KeyPress.Down);
+        Press(p, KeyPress.Enter);
+        Assert.Equal([notes], s.Opened);
+        Assert.False(p.Done);
+        Assert.Contains("Opened notes.txt", p.Message);
+        var h = s.History;
+        Assert.True(h.Launches.ContainsKey(notes));
+        Assert.True(h.Entries.ContainsKey(alpha));
+    }
+
+    [Fact]
+    public void A_file_that_will_not_open_shows_why()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        s.OpenError = "No application is associated";
+        var p = s.Picker();
+        Press(p, KeyPress.Tab);
+        Press(p, KeyPress.End);
+        Press(p, KeyPress.Enter);
+        Assert.True(p.MessageIsError);
+        Assert.Contains("No application is associated", p.Message);
+        Assert.False(File.Exists(s.Tmp.Paths.HistoryFile));
+    }
+
+    [Fact]
+    public void Enter_on_a_folder_in_the_pane_goes_there()
+    {
+        var (s, alpha, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Tab);
+        Press(p, KeyPress.Enter);
+        Assert.True(p.Done);
+        Assert.Equal(Path.Join(alpha, "sub"), p.Chosen);
+    }
+
+    [Fact]
+    public void Right_on_a_folder_in_the_pane_browses_into_it()
+    {
+        var (s, alpha, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Tab);
+        Press(p, KeyPress.Right);
+        Assert.Equal(Path.Join(alpha, "sub"), p.BrowseDir);
+        Assert.Equal(PickerFocus.Search, p.Focus);
+        Assert.Empty(s.Opened);
+    }
+
+    [Theory]
+    [InlineData(KeyPress.Left)]
+    [InlineData(KeyPress.Tab)]
+    public void Left_or_tab_in_the_pane_goes_back(int key)
+    {
+        var (s, alpha, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Tab);
+        Press(p, key);
+        Assert.Equal(PickerFocus.Search, p.Focus);
+        Assert.Equal(s.Tmp.Root, p.BrowseDir);
+        Assert.Equal(alpha, p.Current!.Path);
+    }
+
+    [Fact]
+    public void Typing_in_the_pane_goes_back_to_the_search()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Tab);
+        Type(p, "be");
+        Assert.Equal(PickerFocus.Search, p.Focus);
+        Assert.Equal("be", p.Query);
+    }
+
+    [Fact]
+    public void Tab_on_an_empty_folder_stays_in_the_list()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Down); // beta, which is empty
+        Press(p, KeyPress.Tab);
+        Assert.Equal(PickerFocus.Search, p.Focus);
+        Assert.NotNull(p.Message);
+    }
+
+    [Fact]
+    public void Choosing_a_bookmark_whose_folder_is_gone_says_so()
+    {
+        using var s = new Setup();
+        var gone = s.Tmp.Dir("gone");
+        var b = s.Bookmarks;
+        b.Add("g", gone);
+        b.Save();
+        Directory.Delete(gone);
+        var p = s.Picker();
+        Assert.Equal("g", p.Current!.Label);
+        Press(p, KeyPress.Enter);
+        Assert.False(p.Done);
+        Assert.True(p.MessageIsError);
+        Assert.Contains("isn't there any more", p.Message);
+    }
+
+    [Fact]
+    public void The_screen_has_the_search_box_the_list_the_pane_and_the_keys()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        var c = new Canvas(80, 16);
+        p.Render(c);
+        Assert.StartsWith("┌─ root ─", c.Row(0));
+        Assert.Contains("type to search", c.Row(1));
+        Assert.Contains("this folder", c.Row(4));
+        Assert.Contains("up a level", c.Row(5));
+        Assert.Contains(@"> alpha\", c.Row(6));
+        Assert.Contains("─ alpha ─", c.Row(3)); // the pane's title
+        Assert.Contains("Enter go", c.Row(15));
+        // The highlight is on alpha, drawn in reverse video.
+        var x = c.Row(6).IndexOf("alpha", StringComparison.Ordinal);
+        Assert.True(c.CellStyle(x, 6).Reverse);
+        Assert.False(c.CellStyle(x, 7).Reverse);
+    }
+
+    [Fact]
+    public void The_cursor_follows_the_search_text()
+    {
+        using var s = new Setup();
+        s.Tmp.Dir("alpha");
+        var p = s.Picker();
+        Screen(p);
+        Assert.Equal((4, 1), p.Cursor);
+        Type(p, "al");
+        Screen(p);
+        Assert.Equal((6, 1), p.Cursor);
+        Press(p, KeyPress.Home);
+        Screen(p);
+        Assert.Equal((4, 1), p.Cursor);
+    }
+
+    [Fact]
+    public void A_tiny_window_asks_for_more_room()
+    {
+        using var s = new Setup();
+        var p = s.Picker();
+        Assert.Contains("window too small", Screen(p, 20, 5));
+    }
+
+    [Fact]
+    public void Long_paths_keep_their_end_in_view()
+    {
+        using var s = new Setup();
+        var deep = s.Tmp.Dir("a-rather-long-folder-name", "another-long-one", "the-end");
+        var b = s.Bookmarks;
+        b.Add("deep", deep);
+        b.Save();
+        var screen = Screen(s.Picker(), 60, 12);
+        Assert.Contains(@"…", screen);
+        Assert.Contains(@"\the-end", screen);
+    }
+}

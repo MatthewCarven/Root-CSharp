@@ -5,27 +5,88 @@ from your bookmarks, your recent folders or the folders around you, and your she
 there.
 
 This is the Windows-only C# version of the Python `root` (`..\Root\root`). It builds to a
-single native `root.exe` that needs nothing else installed and starts in about 20 ms; the
-Python version takes about 170 ms for a plain command and about half a second to load its
-picker. It runs on Windows 10 and 11.
+single native `root.exe` that needs nothing else installed: commands take about 8 ms and
+the picker is on screen in about 50 ms, where the Python version takes about 170 ms for a
+command and half a second for its picker. It runs on Windows 10 (1607) and 11, in
+PowerShell 5.1 and 7 and in cmd.
 
-## Status
+## The picker
 
-Step 1 of 2 is done: the core and the commands. The picker itself, the shell wrappers
-(PowerShell and cmd) and the install commands are step 2. Until then, `root` with no
-command says the picker isn't built yet.
+```
+┌─ root ───────────────────────────────────────────────────────────────┐
+│ › type to search, or browse with the arrow keys                      │
+└──────────────────────────────────────────────────────────────────────┘
+┌─ C:\Users\me\code ─────────────────────────┐┌─ Projects ─────────────┐
+│ .   this folder                            ││ ClaudeRoot\            │
+│ ..  up a level                             ││ Root\                  │
+│ * proj  C:\Users\me\code\Projects          ││ notes.txt              │
+│ ~ C:\Users\me\Documents                    ││ README.md              │
+│ > Projects\                                ││                        │
+└────────────────────────────────────────────┘└────────────────────────┘
+ Enter go  → into  ← up  Tab files  Ctrl+B bookmark  Ctrl+D remove  Esc quit
+```
+
+The left list has `*` bookmarks, `~` recent folders, `>` the folders inside the one you're
+browsing, and while you search, `?` folders from your search roots. The right pane shows
+what's in the highlighted folder.
+
+| Key | Does |
+|---|---|
+| typing | fuzzy-search every source at once |
+| Up / Down, PgUp / PgDn | move in the list |
+| Enter | go to the highlighted folder (on `..`, go up a level instead) |
+| Right | at the end of the search text: browse into the folder |
+| Left | at the start of the search text: browse up a level |
+| Tab | into the right-hand pane and back |
+| Enter in the pane | open a file with its usual program (the picker stays open), or go to a folder |
+| Right in the pane | browse into that folder |
+| Ctrl+B | bookmark the highlighted folder (type a name, Enter; Esc to cancel) |
+| Ctrl+D (or Ctrl+H) | remove a bookmark, or forget a recent folder |
+| Esc or Ctrl+C | quit without going anywhere (exit code 130) |
+
+With nothing typed, the highlight starts on the first real row, so Enter takes you
+somewhere new; once you've browsed elsewhere it starts on `.`, so Enter goes to the folder
+you're looking at.
 
 ## Commands
 
 ```
-root add NAME [PATH]   bookmark PATH (default: this folder) as NAME
-root rm NAME           remove a bookmark
-root ls                list bookmarks
-root recent            list folders by frecency
-root forget [PATH]     drop PATH (default: this folder) from history
-root config            show where root keeps its files
+root                         open the picker
+root add NAME [PATH]         bookmark PATH (default: this folder) as NAME
+root rm NAME                 remove a bookmark
+root ls                      list bookmarks
+root recent                  list folders by frecency
+root forget [PATH]           drop PATH (default: this folder) from history
+root config                  show where root keeps its files
+root install-shell SHELL     set up `root` in powershell, cmd or all
+root uninstall-shell SHELL   take that out again
 root --version
 ```
+
+## Setting it up
+
+A program can't change its shell's folder, so `root` in the shell is a small wrapper: it
+runs root.exe, which prints the folder you chose, and goes there.
+
+1. Put `root.exe` where it will stay, in a folder you can write to.
+2. Run it from there: `.\root.exe install-shell all` (or `powershell`, or `cmd`).
+3. Open a new window.
+
+- **PowerShell**: a `root` function goes into the console profile (`$PROFILE`) of each
+  edition installed, 5.1 and 7, between `# >>> root shell wrapper >>>` markers. They're
+  the Python version's markers, so its block is replaced in place.
+- **cmd**: `root.cmd` is written beside `root.exe`, and cmd's AutoRun
+  (`HKCU\Software\Microsoft\Command Processor`) gets `doskey root="...\root.cmd" $*`.
+  Anything else in AutoRun is kept.
+
+The wrappers run root.exe by its full path, so the Python version's `root.exe` on PATH
+doesn't get in the way. Moved root.exe? Run `install-shell` again from the new place.
+`uninstall-shell` takes out what install put in, and any Python version's wrapper too.
+
+root.exe prints the folder in UTF-8 and the wrappers read it as UTF-8 (PowerShell by
+setting `[Console]::OutputEncoding` around the call, cmd with `chcp 65001`), so folder
+names in any script arrive intact whatever the console's code page. The picker draws on
+the console itself, not on stdout.
 
 ## Shared with the Python version
 
@@ -36,8 +97,8 @@ while the other is installed:
 - `config.toml`: `search_roots`, `max_results`, `recent_limit`, `show_hidden`. The Python
   version's `preview_delay_ms` and `gitignored` are left in the file and ignored.
 - `bookmarks.toml`: written in the same form the Python version writes it.
-- `history.json`: same frecency formula. Its `launches` section (files the Python version
-  opened) is kept as it is.
+- `history.json`: same frecency formula. Files opened from the picker go in its
+  `launches` section, as the Python version records them.
 
 Folder paths are stored the way Python's `resolve()` gives them (links followed, each name
 in its on-disk case), so both versions add to the same history entries.
@@ -59,11 +120,23 @@ dotnet publish src\Root\Root.csproj -c Release -r win-x64 -o publish
 The first line puts `vswhere.exe` on PATH; without it the native link step fails with
 "'vswhere.exe' is not recognized".
 
+The picker's tests run the real root.exe in a pseudo console (ConPTY), headless, and the
+wrapper tests run PowerShell 5.1, PowerShell 7 and cmd through it with a folder named
+`café ✓`. They use the root.exe built with the tests; to run them against a published
+native exe instead:
+
+```powershell
+$env:ROOT_TEST_EXE = "$PWD\publish\root.exe"; dotnet test Root.slnx --filter PickerConsoleTests
+```
+
 ## Layout
 
 | File | What it does |
 |---|---|
-| `src/Root/Cli.cs` | The commands |
+| `src/Root/Cli.cs` | The commands, and the picker's loop |
+| `src/Root/Picker.cs` | The picker: keys in, screen out, no console |
+| `src/Root/Tui.cs` | Drawing and key helpers: canvas, boxes, colours, widths, the console |
+| `src/Root/ShellInstall.cs` | The wrappers, `install-shell` and `uninstall-shell` |
 | `src/Root/Candidates.cs` | The folder list: bookmarks, recents, subfolders, search roots |
 | `src/Root/FolderListing.cs` | A folder's contents, for the right-hand pane |
 | `src/Root/Matcher.cs` | Fuzzy matching, scored exactly as the Python version scores |
@@ -72,6 +145,7 @@ The first line puts `vswhere.exe` on PATH; without it the native link step fails
 | `src/Root/MiniToml.cs` | The small part of TOML those two files use |
 | `src/Root/PathUtil.cs` | Paths the way Python's pathlib handles them on Windows |
 | `src/Root/ConsoleText.cs` | Output that keeps every character of a path |
+| `tests/Root.Tests/ConPty.cs`, `VtScreen.cs` | A pseudo console to run root.exe in, and a small terminal to read its screen |
 
 ## License
 

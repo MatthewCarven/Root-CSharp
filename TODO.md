@@ -3,35 +3,31 @@
 ## Step 2: the picker, the wrappers, the switch-over
 
 Layout as Matthew described it (2026-12-22): search bar across the top, the folder list on
-the left (bookmarks, recent folders, subfolders), the files of the highlighted folder on
-the right.
+the left (bookmarks, recent folders, subfolders), the highlighted folder's contents on the
+right.
 
-- [ ] Decide with Matthew: should Enter on a file in the right-hand pane open it (as the
-      Python version does), or does the pane only show files? And does it list the
-      highlighted folder's subfolders too, or files only? (`FolderListing.List` has
-      `includeFolders` for either.)
-- [ ] Drawing helpers of our own, in one file (box, cursor moves, colours, key reading); no
-      UI library. Console escape codes for output, ReadConsoleInput for keys.
-- [ ] The picker: search box, folder list, files pane. Keys: up/down, Enter (go; Enter on
-      ".." goes up), right/left to go into and out of folders (at the edges of the search
-      text, as in the Python version), Ctrl+B bookmark, Ctrl+D delete bookmark / forget
-      recent, Esc quit. Cursor starts on the first real row until you move away.
-- [ ] Hand-off to the shell: the picker prints the chosen folder and the wrapper `cd`s
-      there (as fzf does), so no `last_target` file and no `root which`.
-      **Risk to check first:** a PowerShell wrapper reading a native program's stdout
-      decodes it with `[Console]::OutputEncoding` (an OEM code page by default), so a
-      non-ASCII folder name could arrive mangled. If that can't be made safe, go back to
-      the Python version's way: a UTF-8 file the wrapper reads.
-- [ ] `install-shell` / `uninstall-shell` for PowerShell (5.1 and 7, every console profile)
-      and cmd (doskey AutoRun). Same markers as the Python version, so installing replaces
-      its block in place. Wrappers call the exe by full path, so the Python `root.exe` in
-      Program Files can't shadow it.
-- [ ] Exit code 130 on Esc, as the Python version.
-- [ ] Headless tests of the picker through ConPTY (see the notebook's GUI file).
-- [ ] The console output path (`ConsoleText` writing with WriteConsoleW) hasn't been seen
-      in a real console window yet; only the redirected path has been run. Check it then.
-- [ ] Matthew tries it in Windows Terminal, then switches over. The Python version stays
-      until `pip uninstall root-cli`.
+- [x] Decided with Matthew (2026-12-23): the right-hand pane lists folders and files, and
+      Tab goes into it, where Enter opens a file (the picker stays open) or goes to a
+      folder, as in the Python version.
+- [x] Drawing helpers of our own, in one file (`Tui.cs`): canvas, boxes, colours, widths,
+      ReadConsoleInputW for keys, CONOUT$ for drawing.
+- [x] The picker (`Picker.cs`), with the Python version's keys and default-highlight rules.
+- [x] Hand-off to the shell through stdout, checked first (see the worklog): the wrappers
+      read root.exe's UTF-8 output as UTF-8. No `last_target` file, no `root which`.
+- [x] `install-shell` / `uninstall-shell` for PowerShell 5.1 and 7 and cmd, replacing the
+      Python version's blocks.
+- [x] Exit code 130 on Esc.
+- [x] Headless tests of the picker and of all three shells' wrappers through ConPTY.
+- [x] The console output path (`ConsoleText` with WriteConsoleW) is exercised by the ConPTY
+      tests: root run bare prints the chosen folder there.
+- [ ] Matthew tries it in Windows Terminal (`publish\try-root.ps1` defines `root` for one
+      window only), including opening a file from the pane: that's the one thing the
+      headless tests can't show, since it opens a window.
+- [ ] Then switches over: put root.exe somewhere permanent, `root.exe install-shell all`
+      from there (replaces the Python block in both profiles), new window. Matthew runs that
+      himself: it changes his profiles and registry.
+- [ ] After `pip uninstall root-cli`: `%USERPROFILE%\.root\bin` (on PATH, holds the Python
+      version's root.cmd, which runs `python -m root_cli`) can go.
 
 ## Later, maybe
 
@@ -41,9 +37,12 @@ the right.
 - [ ] `[...]` in a search_roots pattern is taken literally; Python treats it as a set of
       characters. Nobody uses it today.
 - [ ] Theme / colours setting.
+- [ ] Show which letters of a row matched the search.
+- [ ] Mouse: wheel to scroll, click to pick.
 
 ## Left out on purpose (2026-12-22)
 
-bash/zsh/fish and macOS/Linux; dimming git-ignored folders; the preview delay setting;
+bash/zsh/fish and macOS/Linux; dimming git-ignored folders; the preview delay setting
+(the picker draws once per batch of keys instead, so a held arrow key doesn't stutter);
 Shift+Enter; `root which`, `last_target` and the no-wrapper warning; `init-shell`; cleanup
 of hand-pasted copies of the old wrapper. Matthew can ask for any of them back.
