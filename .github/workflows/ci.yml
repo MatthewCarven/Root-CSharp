@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # The whole suite, the ConPTY picker and shell-wrapper tests included, against the
+      # root.exe built with the tests.
+      - name: Test
+        run: dotnet test Root.slnx -c Release
+
+      # The native exe is what ships, so build it too. The native link step needs
+      # vswhere.exe on PATH. Warnings are errors, so a trimming or AOT warning fails the run.
+      - name: Publish the native exe
+        run: |
+          $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
+          dotnet publish src\Root\Root.csproj -c Release -r win-x64 -o publish -warnaserror
+          .\publish\root.exe --version
+
+      - name: Test the native exe in a console
+        run: |
+          $env:ROOT_TEST_EXE = "$PWD\publish\root.exe"
+          dotnet test Root.slnx -c Release --no-build --filter PickerConsoleTests

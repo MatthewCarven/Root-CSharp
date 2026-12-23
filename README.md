@@ -1,5 +1,7 @@
 # root (C#)
 
+[![CI](https://github.com/MatthewCarven/Root-CPP/actions/workflows/ci.yml/badge.svg)](https://github.com/MatthewCarven/Root-CPP/actions/workflows/ci.yml)
+
 `root` gets you to the folder you want without much typing. Type `root`, pick a folder
 from your bookmarks, your recent folders or the folders around you, and your shell `cd`s
 there.
@@ -129,6 +131,10 @@ native exe instead:
 ```powershell
 $env:ROOT_TEST_EXE = "$PWD\publish\root.exe"; dotnet test Root.slnx --filter PickerConsoleTests
 ```
+
+CI (`.github/workflows/ci.yml`) runs all three on GitHub's Windows runner for every push
+and pull request. The publish treats warnings as errors there, so a trimming or AOT
+warning fails the run.
 
 ## Layout
 
