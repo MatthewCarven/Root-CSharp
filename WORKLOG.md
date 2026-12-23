@@ -236,3 +236,10 @@ He force-pushed it (`bf30b3a`, same files as before, new SHAs from the first com
 Nothing in the history GitHub serves now holds the details. GitHub still answers for the
 old commits by their full SHA. The four CI runs that pointed at them were deleted
 (Matthew's yes), so nothing on GitHub links to them now.
+
+## 2026-12-23: renamed to Root-CSharp
+
+At Matthew's request the GitHub repo is now `Root-CSharp`, and its description says "The C#
+Edition" (it said C++). GitHub redirects the old `Root-CPP` URLs, but `origin`, the README's
+CI badge and `CLAUDE.md` now use the new name directly. The redirects stop working if a new
+repo called `Root-CPP` is ever made under his account.

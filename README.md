@@ -1,6 +1,6 @@
 # root (C#)
 
-[![CI](https://github.com/MatthewCarven/Root-CPP/actions/workflows/ci.yml/badge.svg)](https://github.com/MatthewCarven/Root-CPP/actions/workflows/ci.yml)
+[![CI](https://github.com/MatthewCarven/Root-CSharp/actions/workflows/ci.yml/badge.svg)](https://github.com/MatthewCarven/Root-CSharp/actions/workflows/ci.yml)
 
 `root` gets you to the folder you want without much typing. Type `root`, pick a folder
 from your bookmarks, your recent folders or the folders around you, and your shell `cd`s

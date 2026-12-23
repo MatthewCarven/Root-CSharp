@@ -6,7 +6,7 @@ particular to this project.
 - This is the C# port of `..\Root\root` (Python). Matthew uninstalled the Python version
   on 2026-12-23, but its source is still there and both use `%LOCALAPPDATA%\root\`.
   **Keep the file formats compatible** so he can go back: `README.md` says how.
-- `origin` is github.com/MatthewCarven/Root-CPP, which is **public**; the branch is `master`.
+- `origin` is github.com/MatthewCarven/Root-CSharp, which is **public**; the branch is `master`.
   Keep machine details (user folders, real paths) out of new files and test data. CI
   (`.github/workflows/ci.yml`) runs the whole suite on GitHub's Windows runner. It then
   publishes the native exe and runs the ConPTY tests against that too.
