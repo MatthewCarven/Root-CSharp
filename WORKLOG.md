@@ -234,4 +234,5 @@ Matthew's.
 
 He force-pushed it (`bf30b3a`, same files as before, new SHAs from the first commit on).
 Nothing in the history GitHub serves now holds the details. GitHub still answers for the
-old commits by their full SHA, and the four CI runs from before still point at them.
+old commits by their full SHA. The four CI runs that pointed at them were deleted
+(Matthew's yes), so nothing on GitHub links to them now.
