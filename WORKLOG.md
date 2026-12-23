@@ -231,3 +231,7 @@ paths. The TODO and the worklog now say `%USERPROFILE%`. The script that does it
 the scratchpad (`sanitize.py`, idempotent). The same script, run over every commit with
 `git filter-branch --tree-filter`, makes the history clean too. Force-pushing that is
 Matthew's.
+
+He force-pushed it (`bf30b3a`, same files as before, new SHAs from the first commit on).
+Nothing in the history GitHub serves now holds the details. GitHub still answers for the
+old commits by their full SHA, and the four CI runs from before still point at them.
