@@ -182,3 +182,15 @@ replaced in place by the new one and everything outside the markers is as before
 CRLF, no BOM). root.cmd is beside root.exe and AutoRun holds the doskey line. `root`
 works in new PowerShell 7, Windows PowerShell and cmd tabs. The Python version is still
 installed, unused by the shells, sharing the same files.
+
+## 2026-12-23: the Python version uninstalled
+
+Matthew ran `pip uninstall root-cli`, which took `Python314\Scripts\root.exe` and the
+editable-install files away (the source in `..\Root\root` stays). Checked afterwards,
+read-only: `%USERPROFILE%\.root\bin` no longer exists, `.root` is empty, and there's no
+`root` left on PATH (`where root` finds nothing; the wrappers call root.exe by its full
+path). One leftover: the Python install-shell had put `%USERPROFILE%\.root\bin` on the
+user PATH, and it's still there. It's harmless now the folder's gone. Removing it, and the
+empty `.root`, is left to Matthew; the user PATH is a REG_EXPAND_SZ with a
+`%USERPROFILE%` entry in it, so it's best edited in the Environment Variables dialog
+rather than round-tripped through .NET, which expands it.

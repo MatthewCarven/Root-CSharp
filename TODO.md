@@ -29,8 +29,11 @@ right.
       `%LOCALAPPDATA%\Programs\root`, `install-shell all` from there. Both profiles' Python
       block replaced in place (rest unchanged, `.bak` copies beside them), cmd AutoRun set.
       `root` works in new PowerShell 7, Windows PowerShell and cmd tabs.
-- [ ] After `pip uninstall root-cli`: `%USERPROFILE%\.root\bin` (on PATH, holds the Python
-      version's root.cmd, which runs `python -m root_cli`) can go.
+- [x] Matthew ran `pip uninstall root-cli` (2026-12-23). `%USERPROFILE%\.root\bin` is gone
+      and `.root` is empty.
+- [ ] Matthew's, by hand: take the dead `%USERPROFILE%\.root\bin` entry off his user PATH
+      (the Python install-shell put it there; this port doesn't touch PATH) and delete the
+      empty `.root` folder.
 
 ## Later, maybe
 
