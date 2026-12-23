@@ -31,9 +31,10 @@ right.
       `root` works in new PowerShell 7, Windows PowerShell and cmd tabs.
 - [x] Matthew ran `pip uninstall root-cli` (2026-12-23). `%USERPROFILE%\.root\bin` is gone
       and `.root` is empty.
-- [ ] Matthew's, by hand: take the dead `%USERPROFILE%\.root\bin` entry off his user PATH
-      (the Python install-shell put it there; this port doesn't touch PATH) and delete the
-      empty `.root` folder.
+- [x] Matthew took the dead `%USERPROFILE%\.root\bin` entry off his user PATH (the Python
+      install-shell put it there; this port doesn't touch PATH) and deleted the empty
+      `.root` folder (2026-12-23). Checked: no `.root` entry left, the PATH is still
+      REG_EXPAND_SZ with its `%USERPROFILE%` entry intact, and the folder is gone.
 
 ## Later, maybe
 
