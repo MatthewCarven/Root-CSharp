@@ -319,7 +319,7 @@ internal sealed partial class Terminal : IDisposable
     private const uint ShareRead = 1, ShareWrite = 2, OpenExisting = 3;
     private const uint EnableWindowInput = 0x0008;
     private const uint EnableProcessedOutput = 0x0001, EnableVirtualTerminalProcessing = 0x0004;
-    private const ushort KeyEvent = 1, WindowBufferSizeEvent = 4;
+    private const ushort KeyEvent = 1, WindowBufferSizeEvent = 4, FocusEvent = 0x10;
     private const uint RightAlt = 0x1, LeftAlt = 0x2, RightCtrl = 0x4, LeftCtrl = 0x8, ShiftPressed = 0x10;
 
     private readonly nint _in;
@@ -384,12 +384,13 @@ internal sealed partial class Terminal : IDisposable
 
     /// <summary>
     /// Waits for input, then returns every key press waiting, so a held key or fast typing
-    /// is handled in one go and drawn once. <paramref name="resized"/> says whether the
-    /// window changed size.
+    /// is handled in one go and drawn once. <paramref name="redraw"/> says whether the whole
+    /// screen wants drawing again: the window changed size, or got the focus back (a program
+    /// opened from the picker may have written on the console meanwhile).
     /// </summary>
-    public unsafe List<KeyPress> ReadKeys(out bool resized)
+    public unsafe List<KeyPress> ReadKeys(out bool redraw)
     {
-        resized = false;
+        redraw = false;
         var keys = new List<KeyPress>();
         var buffer = stackalloc InputRecord[64];
         do
@@ -400,7 +401,9 @@ internal sealed partial class Terminal : IDisposable
             {
                 ref var rec = ref buffer[i];
                 if (rec.EventType == WindowBufferSizeEvent)
-                    resized = true;
+                    redraw = true;
+                else if (rec.EventType == FocusEvent && rec.KeyDown != 0) // bSetFocus shares KeyDown's place
+                    redraw = true;
                 else if (rec.EventType == KeyEvent)
                     AddKey(keys, ref rec);
             }
@@ -438,7 +441,10 @@ internal sealed partial class Terminal : IDisposable
     }
 
     /// <summary>Shows <paramref name="canvas"/>, rewriting only the rows that changed, and puts
-    /// the text cursor at <paramref name="cursor"/> (hidden when null).</summary>
+    /// the text cursor at <paramref name="cursor"/>. When that's null the cursor is hidden and
+    /// waits at the top left: other programs can write to this console too (VS Code, opened
+    /// from the pane, attaches to it), and a line written with the cursor on the bottom row
+    /// would scroll the whole screen up.</summary>
     public void Present(Canvas canvas, (int X, int Y)? cursor)
     {
         var sb = new StringBuilder("\x1b[?25l");
@@ -459,11 +465,18 @@ internal sealed partial class Terminal : IDisposable
         sb.Append("\x1b[0m");
         if (cursor is var (cx, cy))
             sb.Append("\x1b[").Append(cy + 1).Append(';').Append(cx + 1).Append("H\x1b[?25h");
+        else
+            sb.Append("\x1b[H");
         Write(sb.ToString());
     }
 
-    /// <summary>Forgets what's on screen, so the next <see cref="Present"/> draws everything.</summary>
-    public void Invalidate() => _shown = null;
+    /// <summary>Forgets what's on screen, so the next <see cref="Present"/> rewrites every row.
+    /// It writes over what's there rather than clearing first, so nothing flickers.</summary>
+    public void Invalidate()
+    {
+        if (_shown is not null)
+            Array.Clear(_shown);
+    }
 
     private unsafe void Write(string text)
     {

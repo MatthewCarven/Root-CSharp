@@ -148,6 +148,76 @@ public class PickerConsoleTests
         Done(pty, 130);
     }
 
+    /// <summary>
+    /// A program the picker opens a file with can write to the console it shares: VS Code
+    /// attaches to its parent's console. A line written there while the hidden cursor sat on
+    /// the bottom row once scrolled the whole picker up a line. Here a cmd in the background of
+    /// the same console writes the line, which is what an attached program's output does.
+    /// The second time, PowerShell then puts a focus event in the console's input, as coming
+    /// back to the window does in Windows Terminal or a console window. (This Windows' own
+    /// ConPTY doesn't pass on the terminal's focus reports, so they can't be sent as text.)
+    /// </summary>
+    [Fact]
+    public void Another_program_writing_to_the_console_doesnt_scroll_the_picker_and_ctrl_l_or_focus_redraws()
+    {
+        const string focus = """
+            Add-Type -Namespace W -Name C -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool WriteConsoleInputW(System.IntPtr h, byte[] records, int count, out int written);'
+            $rec = [byte[]]::new(20); $rec[0] = 0x10; $rec[4] = 1; $n = 0
+            [void][W.C]::WriteConsoleInputW([W.C]::GetStdHandle(-10), $rec, 1, [ref]$n)
+            """;
+        var focusCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(focus));
+        using var tmp = new TempDir();
+        var alpha = tmp.Dir("alpha");
+        File.WriteAllText(Path.Join(alpha, "notes.txt"), "x");
+        var go = Path.Join(tmp.Paths.ConfigDir, "go");
+        var done = Path.Join(tmp.Paths.ConfigDir, "done");
+        var writer = Path.Join(tmp.Paths.ConfigDir, "writer.cmd");
+        File.WriteAllText(writer, $"""
+            @echo off
+            for %%n in (1 2) do call :round %%n
+            exit /b
+            :round
+            if exist "{go}%1" goto write
+            ping -n 1 127.0.0.1 >nul
+            goto round
+            :write
+            echo junk
+            if "%1"=="2" powershell.exe -NoProfile -NonInteractive -EncodedCommand {focusCommand}
+            > "{done}%1" echo done
+
+            """.ReplaceLineEndings("\r\n"), Encoding.ASCII);
+        using var pty = ConPty.Start($"cmd.exe /d /s /c \"start /b \"\" cmd.exe /d /c \"{writer}\" & \"{RootExe}\"\"",
+            tmp.Root, 90, 20, Env(tmp));
+        void WriteJunk(int round)
+        {
+            File.WriteAllText(go + round, "");
+            Assert.True(SpinWait.SpinUntil(() => File.Exists(done + round), 30_000), "the writer never wrote");
+            pty.Settle();
+            Assert.True(pty.Look(s => s.Row(19).Contains("browse into") && s.Row(1).Contains('›')),
+                $"the picker scrolled:\n{pty.Text()}");
+        }
+        bool Repaired() => pty.WaitFor(s => s.Row(0).StartsWith("┌─ root", StringComparison.Ordinal));
+
+        pty.Expect("type to search");
+        pty.Expect("notes.txt");
+        pty.Send(ConPty.Tab);
+        pty.Expect("browse into"); // in the pane, where the text cursor is hidden
+        pty.Settle();
+
+        WriteJunk(1);
+        // The line went where the hidden cursor waits, top left, for a redraw to cover.
+        Assert.True(pty.Look(s => s.Row(0).StartsWith("junk", StringComparison.Ordinal)), pty.Text());
+        pty.Send(ConPty.Ctrl('l'));
+        Assert.True(Repaired(), pty.Text());
+
+        WriteJunk(2); // and then the focus event
+        Assert.True(Repaired(), pty.Text());
+        // Esc, not Ctrl+C: the background cmd has put the console's input mode back to its own,
+        // which makes Ctrl+C a signal again. A shell waiting for root doesn't do that.
+        pty.Send(ConPty.Escape);
+        Done(pty, 130);
+    }
+
     // ---- the whole chain, through each shell's wrapper ----
 
     private sealed class Chain : IDisposable

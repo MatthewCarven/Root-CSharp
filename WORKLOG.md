@@ -128,3 +128,43 @@ ConPTY, against about half a second for the Python one.
 
 Not seen headless: opening a file from the pane in the native build, since it opens a
 window. That's for Matthew's trial.
+
+## 2026-12-23: Matthew's first try, and the picker scrolling up
+
+Matthew tried the picker in the Claude app's Terminal panel: it draws and works, and files
+open from the pane. But each file he opened (PLAN.md, then README.md) scrolled the whole
+picker up a line. The search box went off the top, and the rows the diff didn't rewrite
+showed up twice.
+
+**Why.** .md files open with VS Code here (`Code.exe "%1"`; there's no UserChoice). Code.exe
+starts as root.exe's child, and Electron programs attach to their parent's console
+(`AttachConsole(ATTACH_PARENT_PROCESS)`) unless `ELECTRON_NO_ATTACH_CONSOLE` is set, then
+write on it. With focus in the pane the text cursor is hidden and sat where the last row
+drawn ended, on the bottom row, so a line written there scrolled the screen. `Present`
+only rewrites rows it thinks changed, so the scroll never got repaired.
+
+**Reproduced headless**, without VS Code: a cmd started with `start /b` in the same pseudo
+console writes `junk` and a line break on cue, as an attached program would. Before the
+fix the screen came out exactly like Matthew's screenshot.
+
+**The fix:**
+- The hidden cursor waits at the top left, where a line break moves it down a row
+  without scrolling anything.
+- `ELECTRON_NO_ATTACH_CONSOLE=1` is set in root.exe's environment before opening a file,
+  so VS Code doesn't write at all. VS Code's own `code` command does the same when it
+  starts Code.exe.
+- Redrawing rewrites every row in place (no clear, so no flicker). It happens on Ctrl+L,
+  and whenever the console reports the window getting the focus back, so coming back from
+  the program you opened repairs anything written meanwhile. This Windows' own ConPTY
+  (conhost 10.0.22621) doesn't ask the terminal for focus reports (`ESC[?1004h`). So the
+  test injects a real FOCUS_EVENT with `WriteConsoleInput` from PowerShell instead of
+  sending `ESC[I`. Windows Terminal's newer ConPTY and plain console windows do deliver
+  focus events. That's not checked here.
+
+Each part was taken out in turn, and a test failed each time (5 of 5). Tests: 258.
+
+**Found on the way:** a cmd running in the background of the same console puts the
+console's input mode back to its own (processed input on) as it runs things. After that,
+Ctrl+C kills root.exe (0xC000013A) instead of arriving as a key. Setting the mode again
+before each read doesn't help, because cmd does it while root is waiting. A shell waiting
+for root doesn't do this, so it's left alone; the test quits with Esc.

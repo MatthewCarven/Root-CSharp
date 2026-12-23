@@ -8,6 +8,10 @@ internal static class Launcher
     /// <summary>Returns null, or why the file couldn't be opened.</summary>
     public static string? Open(string path)
     {
+        // The program starts as our child. VS Code and other Electron programs attach to
+        // their parent's console and write on it, over the picker, unless told not to. VS
+        // Code's own `code` command tells it this way.
+        Environment.SetEnvironmentVariable("ELECTRON_NO_ATTACH_CONSOLE", "1");
         try
         {
             using var process = Process.Start(new ProcessStartInfo(path)

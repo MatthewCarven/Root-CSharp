@@ -340,6 +340,16 @@ public class PickerTests
     }
 
     [Fact]
+    public void Opening_a_file_tells_electron_programs_not_to_write_on_the_picker()
+    {
+        // VS Code opens .md files on Matthew's laptop and wrote on the picker's console. A
+        // missing file fails at once, with no dialog, so nothing opens here.
+        using var tmp = new TempDir();
+        Assert.NotNull(Launcher.Open(Path.Join(tmp.Root, "missing.md")));
+        Assert.Equal("1", Environment.GetEnvironmentVariable("ELECTRON_NO_ATTACH_CONSOLE"));
+    }
+
+    [Fact]
     public void Enter_on_a_folder_in_the_pane_goes_there()
     {
         var (s, alpha, _) = PaneSetup();

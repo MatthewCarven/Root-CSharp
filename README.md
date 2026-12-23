@@ -42,6 +42,7 @@ what's in the highlighted folder.
 | Right in the pane | browse into that folder |
 | Ctrl+B | bookmark the highlighted folder (type a name, Enter; Esc to cancel) |
 | Ctrl+D (or Ctrl+H) | remove a bookmark, or forget a recent folder |
+| Ctrl+L | draw the whole screen again (it also does this when the window gets the focus back) |
 | Esc or Ctrl+C | quit without going anywhere (exit code 130) |
 
 With nothing typed, the highlight starts on the first real row, so Enter takes you

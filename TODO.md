@@ -20,9 +20,11 @@ right.
 - [x] Headless tests of the picker and of all three shells' wrappers through ConPTY.
 - [x] The console output path (`ConsoleText` with WriteConsoleW) is exercised by the ConPTY
       tests: root run bare prints the chosen folder there.
-- [ ] Matthew tries it in Windows Terminal (`publish\try-root.ps1` defines `root` for one
-      window only), including opening a file from the pane: that's the one thing the
-      headless tests can't show, since it opens a window.
+- [x] Matthew's first try (2026-12-23, in the Claude app's Terminal panel): it works, and
+      opening files from the pane works, but each file opened (in VS Code) scrolled the
+      picker up a line. Fixed the same day; see WORKLOG.
+- [ ] Matthew tries it again, this time in Windows Terminal (`publish\try-root.ps1` defines
+      `root` for one window only), opening a .md file or two from the pane.
 - [ ] Then switches over: put root.exe somewhere permanent, `root.exe install-shell all`
       from there (replaces the Python block in both profiles), new window. Matthew runs that
       himself: it changes his profiles and registry.
