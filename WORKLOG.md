@@ -172,3 +172,13 @@ for root doesn't do this, so it's left alone; the test quits with Esc.
 Matthew tried it again with the fix, opening files from the pane: "Looking good to me".
 That finishes step 2. The switch-over (`install-shell all` from a permanent copy of
 root.exe) is his to run.
+
+## 2026-12-23: switched over
+
+Matthew backed up both profiles (`.bak` beside each), copied root.exe to
+`%LOCALAPPDATA%\Programs\root` and ran `install-shell all` from there, in the Claude app's
+Terminal panel. Checked afterwards, read-only: in both profiles the Python block was
+replaced in place by the new one and everything outside the markers is as before (ASCII,
+CRLF, no BOM). root.cmd is beside root.exe and AutoRun holds the doskey line. `root`
+works in new PowerShell 7, Windows PowerShell and cmd tabs. The Python version is still
+installed, unused by the shells, sharing the same files.

@@ -18,6 +18,9 @@ particular to this project.
   (`ConPty.cs`, `VtScreen.cs`), and runs PowerShell 5.1, 7 and cmd through the wrappers.
   Nothing opens on screen. Don't test opening a file from the pane that way: it really
   opens one. `$env:ROOT_TEST_EXE` points those tests at a published native exe.
+- Matthew's shells run `%LOCALAPPDATA%\Programs\root\root.exe` (since 2026-12-23), so
+  publishing to `publish\` doesn't touch what he uses. Updating him is copying a new build
+  over that exe, which he does himself. The wrappers needn't change.
 - `install-shell` writes Matthew's real profiles and HKCU AutoRun. Tests give `CliContext`
   a `FakeShellPlaces`. From this app, HKCU writes may land in the app's private copy of
   the registry, so the real install is Matthew's to run in his own terminal.

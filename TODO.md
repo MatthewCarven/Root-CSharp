@@ -25,9 +25,10 @@ right.
       picker up a line. Fixed the same day; see WORKLOG.
 - [x] Matthew tried it again after the fix, opening files from the pane (2026-12-23):
       "Looking good".
-- [ ] Then switches over: put root.exe somewhere permanent, `root.exe install-shell all`
-      from there (replaces the Python block in both profiles), new window. Matthew runs that
-      himself: it changes his profiles and registry.
+- [x] Switched over (2026-12-23, Matthew ran it): root.exe copied to
+      `%LOCALAPPDATA%\Programs\root`, `install-shell all` from there. Both profiles' Python
+      block replaced in place (rest unchanged, `.bak` copies beside them), cmd AutoRun set.
+      `root` works in new PowerShell 7, Windows PowerShell and cmd tabs.
 - [ ] After `pip uninstall root-cli`: `%USERPROFILE%\.root\bin` (on PATH, holds the Python
       version's root.cmd, which runs `python -m root_cli`) can go.
 
