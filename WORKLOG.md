@@ -220,3 +220,14 @@ against the native exe.
 Known limit, left alone: with a temp folder over about 55 characters (the runner's is
 40), two more console tests fail, because the chosen path printed after the picker exits
 wraps at 90 columns.
+
+## 2026-12-23: scrubbed
+
+Matthew asked for those details to come out. The test data now uses `C:\Users\me\...`,
+`-=Projects=-` (which keeps the `=` and `-` that the TOML key tests need) and
+`Chess Board` (which keeps the C/B initials). The matcher parity scores were recomputed
+with the Python version's `matcher.score`, which still gives the old numbers for the old
+paths. The TODO and the worklog now say `%USERPROFILE%`. The script that does it is in
+the scratchpad (`sanitize.py`, idempotent). The same script, run over every commit with
+`git filter-branch --tree-filter`, makes the history clean too. Force-pushing that is
+Matthew's.
