@@ -125,7 +125,9 @@ public class PickerConsoleTests
         pty.Send(ConPty.Backspace + ConPty.Backspace + "h");
         pty.Expect("name: alph ");
         pty.Send(ConPty.Enter);
-        pty.Expect("as alph");
+        // Only the message's start: the path comes first, and a long temp folder (GitHub's
+        // runneradmin) pushes the rest past the edge, where the status line cuts it off.
+        pty.Expect(" Bookmarked ");
         Assert.Equal(alpha, Bookmarks.Load(tmp.Paths.BookmarksFile).Get("alph"));
         pty.Expect("* alph");
         pty.Send(ConPty.Ctrl('d'));
