@@ -23,8 +23,8 @@ right.
 - [x] Matthew's first try (2026-12-23, in the Claude app's Terminal panel): it works, and
       opening files from the pane works, but each file opened (in VS Code) scrolled the
       picker up a line. Fixed the same day; see WORKLOG.
-- [ ] Matthew tries it again, this time in Windows Terminal (`publish\try-root.ps1` defines
-      `root` for one window only), opening a .md file or two from the pane.
+- [x] Matthew tried it again after the fix, opening files from the pane (2026-12-23):
+      "Looking good".
 - [ ] Then switches over: put root.exe somewhere permanent, `root.exe install-shell all`
       from there (replaces the Python block in both profiles), new window. Matthew runs that
       himself: it changes his profiles and registry.

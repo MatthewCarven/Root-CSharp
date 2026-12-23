@@ -168,3 +168,7 @@ console's input mode back to its own (processed input on) as it runs things. Aft
 Ctrl+C kills root.exe (0xC000013A) instead of arriving as a key. Setting the mode again
 before each read doesn't help, because cmd does it while root is waiting. A shell waiting
 for root doesn't do this, so it's left alone; the test quits with Esc.
+
+Matthew tried it again with the fix, opening files from the pane: "Looking good to me".
+That finishes step 2. The switch-over (`install-shell all` from a permanent copy of
+root.exe) is his to run.
