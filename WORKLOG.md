@@ -194,3 +194,29 @@ user PATH, and it's still there. It's harmless now the folder's gone. Removing i
 empty `.root`, is left to Matthew; the user PATH is a REG_EXPAND_SZ with a
 `%USERPROFILE%` entry in it, so it's best edited in the Environment Variables dialog
 rather than round-tripped through .NET, which expands it.
+
+## 2026-12-23: on GitHub, with CI
+
+Matthew made github.com/MatthewCarven/Root-CPP (public, empty) and gave me its URL. It's
+`origin` now, with `master` pushed. I checked the history for secrets before pushing (none)
+but only looked for machine details afterwards, the wrong way round. What's public that his
+`root` repo didn't already show: his Windows user name and Desktop folder names, in
+MatcherTests/MiniTomlTests test data and two doc lines. The commit
+email was already public there. Leaving it or scrubbing it is Matthew's call.
+
+CI (`.github/workflows/ci.yml`) runs on `windows-latest` (windows-2025-vs2026) for every
+push and pull request. It installs the SDK from `global.json` and runs `dotnet test` in
+Release. Then it does the native publish with `-warnaserror` and runs the ConPTY tests
+against that exe. It takes about 1.5 minutes. All three steps were tried locally first.
+
+The first run failed one test. `Ctrl_keys_reach_the_picker_as_keys` waited for "as alph"
+at the end of the bookmark message. The runner's temp folder
+(`C:\Users\runneradmin\...`) is six characters longer than here, which pushed that text
+past the 90-column status line, where it's cut off. Reproduced locally with a longer
+`TMP`. The test now waits for the message's start. It already checked the bookmark row
+and the file. The second run passed: 258 tests, no publish warnings, 10 console tests
+against the native exe.
+
+Known limit, left alone: with a temp folder over about 55 characters (the runner's is
+40), two more console tests fail, because the chosen path printed after the picker exits
+wraps at 90 columns.
