@@ -266,3 +266,16 @@ slip on the way: the first local run's stand-in wasn't on PATH (a `C:/` path in 
 PATH), so the real `gh` ran. It stopped with "not a git repository" before any API call,
 and `gh release list` is still empty. A tag push is the only real test of the job itself.
 No tag has been pushed: the first release is Matthew's call.
+
+## 2026-12-27: v0.2.0 released
+
+Matthew said yes. `v0.2.0` was tagged on `8437676` and pushed. Run 52062581237 passed:
+the tests, the tag check ("root 0.2.0" matched), and then the release job. The release
+(github.com/MatthewCarven/Root-CSharp/releases/tag/v0.2.0) is a full release, not a
+draft or a pre-release. It has `root.exe` (2,918,400 bytes) and `SHA256SUMS.txt`, and
+the checksum in that file is the same as the digest GitHub shows for `root.exe`. The
+notes are the install and update text with GitHub's "Full Changelog" link after it, so
+`--notes` together with `--generate-notes` works as expected. The release job's first
+real run went through first time.
+
+Mouse support has its own session, which shares this checkout.

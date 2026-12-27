@@ -41,7 +41,8 @@ right.
 - [x] A release job in CI (2026-12-27): pushing a tag `vX.Y.Z` that matches `Cli.Version`
       makes a GitHub Release with the tested root.exe and `SHA256SUMS.txt`. README,
       "Releasing", says how.
-- [ ] The first release, `v0.2.0`: Matthew's call, since it publishes the exe.
+- [x] The first release, `v0.2.0` (2026-12-27, Matthew's yes): made by the release job,
+      with `root.exe` and `SHA256SUMS.txt`.
 - [ ] The README says MIT, but there's no `LICENSE` file, so releases ship without one.
       Matthew's to add.
 
