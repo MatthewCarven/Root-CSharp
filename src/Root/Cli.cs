@@ -60,7 +60,8 @@ internal static class Cli
         In the picker: type to search; Up/Down to move; Enter to go; Right/Left to
         browse into and out of folders; Tab for the files pane, where Enter opens a
         file; Ctrl+B bookmark; Ctrl+D remove a bookmark or recent folder; Ctrl+L redraw;
-        Esc to quit.
+        Esc to quit. With the mouse: click to highlight, double-click to go (or open a
+        file), and the wheel scrolls.
 
         """;
 
@@ -239,17 +240,24 @@ internal static class Cli
                 var canvas = new Canvas(w, h);
                 picker.Render(canvas);
                 term.Present(canvas, picker.Cursor);
-                var keys = term.ReadKeys(out var redraw);
+                var inputs = term.ReadInput(out var redraw);
                 if (redraw)
                     term.Invalidate();
-                foreach (var key in keys)
+                foreach (var input in inputs)
                 {
-                    if (key.IsCtrl('l'))
+                    if (input.Mouse is { } mouse)
+                    {
+                        picker.Handle(mouse);
+                    }
+                    else if (input.Key.IsCtrl('l'))
                     {
                         term.Invalidate();
                         continue;
                     }
-                    picker.Handle(key);
+                    else
+                    {
+                        picker.Handle(input.Key);
+                    }
                     if (picker.Done)
                         break;
                 }

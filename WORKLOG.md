@@ -279,3 +279,54 @@ notes are the install and update text with GitHub's "Full Changelog" link after 
 real run went through first time.
 
 Mouse support has its own session, which shares this checkout.
+
+## 2026-12-27: the mouse
+
+**What Matthew chose** (asked before building; the Python version's Textual lists went or
+opened on one click and scrolled the view with the wheel):
+- A click highlights a row, in either list. In the folder list the right pane then shows
+  that folder. A double-click does what Enter does there: go to the folder (on `..`, up a
+  level), or open a file (the picker stays open).
+- The wheel scrolls the list under the pointer, 3 rows a notch, and leaves the highlight
+  where it is. The next key brings the highlight back into view, as Textual did.
+- A click in the search box puts typing back there, with the caret where it landed.
+- While a bookmark is being named, the mouse does nothing.
+
+**ConPTY, checked first with a probe** (a small program logging raw input records, run in
+a pseudo console by the tests' `ConPty.cs`):
+- This Windows' own ConPTY turns SGR mouse reports sent as input into real MOUSE_EVENT
+  records: 0-based cells, the wheel as ±128 in the high word (a console window gives
+  ±120, so only the sign is used), and a quick second press marked DOUBLE_CLICK by conhost
+  itself. So the mouse can be tested headless for real, unlike focus reports.
+- ConPTY asks the terminal for mouse reports (`ESC[?1003;1006h`) only when the program
+  sets ENABLE_MOUSE_INPUT with ENABLE_EXTENDED_FLAGS and quick edit clear. With quick edit
+  left on, or without the extended flags, it doesn't, and Windows Terminal would keep the
+  mouse for selecting text.
+- PowerShell 7 (with PSReadLine), Windows PowerShell and cmd all hand root input mode
+  0x1F7, which includes the extended flags and quick edit, and setting it back afterwards
+  turns quick edit back on. A mode read without the extended flags doesn't say whether
+  quick edit was on, so root leaves quick edit alone then (and the mouse may not work):
+  turning it off for good would break selecting text in that console window.
+
+**The code:**
+- `Tui.cs`: `MouseDecoder` turns records into clicks, double-clicks and wheel turns
+  (moves, releases, drags and the other buttons are dropped). `Terminal.ReadInput`
+  replaces `ReadKeys` and returns keys and mouse events in order. It keeps waiting while
+  only unused input arrives, since ConPTY's any-event mode reports every move.
+  Positions are made relative to the window.
+- `Picker.cs`: `Handle(MouseInput)` beside `Handle(KeyPress)`. `Render` records where the
+  search box and both lists are, and a click is matched against the last frame drawn. A
+  double-click acts only on the row its first click highlighted. Two flags let a
+  wheel-scrolled view stay put until the next key; without the mouse they never change.
+- `Cli.cs`: the loop passes mouse events on, and the help text mentions the mouse.
+
+**Tests:** unit tests for the decoder, the input mode and every mouse rule in `Picker`; a
+ConPTY test that sends the wheel, a click and a double-click to the real root.exe and
+checks the mouse request; and the PowerShell wrapper tests now check that the console's
+input mode, quick edit included, is the same after root as before. 18 faults were put
+into a scratch copy one at a time, and a test caught each one. The one missed at first
+(a click in the folder list leaving the focus in the pane) got its own test. Tests: 282.
+The native exe passes the 11 ConPTY tests too and is published to `publish\`.
+
+Not yet seen on a real screen: Windows Terminal, the Claude app's Terminal panel, or a
+plain console window. Matthew tries it with `. .\publish\try-root.ps1`.

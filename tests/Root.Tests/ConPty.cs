@@ -278,6 +278,16 @@ internal sealed class ConPty : IDisposable
     public static string Tab => Key(VkTab);
     public static string Backspace => Key(VkBack);
 
+    // ---- the mouse, as SGR mouse reports: CSI < button;column;row M (press) or m (release) ----
+    // ConPTY turns these into MOUSE_EVENT records, 0-based, and marks a second press soon
+    // after the first as a double-click itself. x and y here are 0-based cells.
+
+    /// <summary>A left click at (<paramref name="x"/>, <paramref name="y"/>): press and release.</summary>
+    public static string Click(int x, int y) => $"\x1b[<0;{x + 1};{y + 1}M\x1b[<0;{x + 1};{y + 1}m";
+
+    /// <summary>One notch of the wheel at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public static string Wheel(int x, int y, bool down) => $"\x1b[<{(down ? 65 : 64)};{x + 1};{y + 1}M";
+
     // ---- Win32 ----
 
     private const int ProcThreadAttributePseudoConsole = 0x00020016;

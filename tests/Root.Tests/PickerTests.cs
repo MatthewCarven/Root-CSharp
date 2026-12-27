@@ -487,4 +487,264 @@ public class PickerTests
         Assert.Contains(@"…", screen);
         Assert.Contains(@"\the-end", screen);
     }
+
+    // ---- the mouse ----
+
+    /// <summary>Renders, as the picker loop does before reading input, and returns where
+    /// <paramref name="text"/> is drawn.</summary>
+    private static (int X, int Y) Find(Picker p, string text, int width = 80, int height = 20)
+    {
+        var c = new Canvas(width, height);
+        p.Render(c);
+        for (var y = 0; y < height; y++)
+        {
+            var x = c.Row(y).IndexOf(text, StringComparison.Ordinal);
+            if (x >= 0)
+                return (x, y);
+        }
+        Assert.Fail($"\"{text}\" isn't on the screen:\n{string.Join("\n", Enumerable.Range(0, height).Select(c.Row))}");
+        return default;
+    }
+
+    private static void Click(Picker p, (int X, int Y) at) => p.Handle(new MouseInput(MouseAction.Click, at.X, at.Y));
+
+    /// <summary>A double-click as the console reports it: a click, then a press marked double.</summary>
+    private static void DoubleClick(Picker p, (int X, int Y) at)
+    {
+        Click(p, at);
+        p.Handle(new MouseInput(MouseAction.DoubleClick, at.X, at.Y));
+    }
+
+    private static void Wheel(Picker p, (int X, int Y) at, bool down, int notches = 1)
+    {
+        for (var i = 0; i < notches; i++)
+            p.Handle(new MouseInput(down ? MouseAction.WheelDown : MouseAction.WheelUp, at.X, at.Y));
+    }
+
+    [Fact]
+    public void A_click_highlights_a_folder_and_the_pane_shows_it()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var beta = Path.Join(s.Tmp.Root, "beta");
+        var p = s.Picker();
+        Click(p, Find(p, @"beta\"));
+        Assert.Equal(beta, p.Current!.Path);
+        Assert.False(p.Done);
+        Assert.Contains("<empty>", Screen(p)); // beta's contents
+        Assert.Equal(beta, p.ListingFolder);
+
+        Click(p, Find(p, "up a level"));
+        Assert.True(p.Current!.IsParentEntry);
+        Assert.Equal(s.Tmp.Root, p.BrowseDir); // only highlighted
+    }
+
+    [Fact]
+    public void A_double_click_goes_to_the_folder()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var beta = Path.Join(s.Tmp.Root, "beta");
+        var p = s.Picker();
+        DoubleClick(p, Find(p, @"beta\"));
+        Assert.True(p.Done);
+        Assert.Equal(beta, p.Chosen);
+        Assert.True(s.History.Entries.ContainsKey(beta));
+    }
+
+    [Fact]
+    public void A_double_click_on_dotdot_browses_up_like_enter()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        DoubleClick(p, Find(p, "up a level"));
+        Assert.False(p.Done);
+        Assert.Equal(PathUtil.Parent(s.Tmp.Root), p.BrowseDir);
+    }
+
+    [Fact]
+    public void A_double_click_acts_only_on_the_row_its_first_click_highlighted()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Click(p, Find(p, @"alpha\"));
+        var beta = Find(p, @"beta\");
+        p.Handle(new MouseInput(MouseAction.DoubleClick, beta.X, beta.Y));
+        Assert.False(p.Done);
+        Assert.Equal("beta", p.Current!.Label);
+    }
+
+    [Fact]
+    public void A_click_in_the_pane_highlights_a_file_and_a_double_click_opens_it()
+    {
+        var (s, alpha, notes) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        var at = Find(p, "notes.txt");
+        Click(p, at);
+        Assert.Equal(PickerFocus.Pane, p.Focus);
+        Assert.Equal("notes.txt", p.Listing[p.PaneSelected].Name);
+        Assert.Empty(s.Opened);
+
+        p.Handle(new MouseInput(MouseAction.DoubleClick, at.X, at.Y));
+        Assert.Equal([notes], s.Opened);
+        Assert.False(p.Done);
+        Assert.Contains("Opened notes.txt", p.Message);
+        Assert.True(s.History.Launches.ContainsKey(notes));
+        Assert.Equal(alpha, p.ListingFolder);
+    }
+
+    [Fact]
+    public void A_click_in_the_folder_list_takes_the_focus_back_from_the_pane()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Tab);
+        Assert.Equal(PickerFocus.Pane, p.Focus);
+        Click(p, Find(p, @"beta\"));
+        Assert.Equal(PickerFocus.Search, p.Focus);
+        Assert.Equal("beta", p.Current!.Label);
+        Press(p, KeyPress.Up); // the arrows move in the list again
+        Assert.Equal("alpha", p.Current!.Label);
+    }
+
+    [Fact]
+    public void A_double_click_on_a_folder_in_the_pane_goes_there()
+    {
+        var (s, alpha, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        DoubleClick(p, Find(p, @"sub\"));
+        Assert.True(p.Done);
+        Assert.Equal(Path.Join(alpha, "sub"), p.Chosen);
+        Assert.Empty(s.Opened);
+    }
+
+    [Fact]
+    public void A_click_on_an_empty_folders_pane_stays_in_the_list_and_the_next_click_clears_the_note()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Press(p, KeyPress.Down); // beta, which is empty
+        Click(p, Find(p, "<empty>"));
+        Assert.Equal(PickerFocus.Search, p.Focus);
+        Assert.Equal("Nothing in this folder to open.", p.Message);
+        Wheel(p, Find(p, @"alpha\"), down: true);
+        Assert.NotNull(p.Message); // the wheel leaves it
+        Click(p, Find(p, @"alpha\"));
+        Assert.Null(p.Message);
+    }
+
+    [Fact]
+    public void A_click_in_the_search_box_brings_typing_back_with_the_caret_where_it_landed()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        Type(p, "alp");
+        Press(p, KeyPress.Tab);
+        Assert.Equal(PickerFocus.Pane, p.Focus);
+        var (x, y) = Find(p, "alp");
+        Assert.Equal(1, y);
+        Click(p, (x + 1, y)); // on the "l"
+        Assert.Equal(PickerFocus.Search, p.Focus);
+        Screen(p);
+        Assert.Equal((x + 1, 1), p.Cursor);
+        Type(p, "-");
+        Assert.Equal("a-lp", p.Query);
+
+        Click(p, (70, 1)); // past the end of the text
+        Type(p, "!");
+        Assert.Equal("a-lp!", p.Query);
+    }
+
+    [Fact]
+    public void Clicks_on_borders_and_empty_space_do_nothing()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        var alpha = Find(p, @"alpha\");
+        foreach (var at in new[] { (0, alpha.Y), (alpha.X, 3), (alpha.X, 15), (alpha.X, 19), (60, 3) })
+        {
+            DoubleClick(p, at);
+            Assert.Equal("alpha", p.Current!.Label);
+            Assert.Equal(PickerFocus.Search, p.Focus);
+            Assert.False(p.Done);
+        }
+    }
+
+    [Fact]
+    public void The_wheel_scrolls_the_list_and_leaves_the_highlight_until_the_next_key()
+    {
+        using var s = new Setup();
+        for (var i = 0; i < 30; i++)
+            s.Tmp.Dir($"d{i:00}");
+        var p = s.Picker();
+        Assert.Equal("d00", p.Current!.Label);
+        var list = Find(p, @"d00\", 80, 12); // 6 rows show: ".", "..", d00-d03
+        Wheel(p, list, down: true);
+        var screen = Screen(p, 80, 12);
+        Assert.Contains(@"d01\", screen);
+        Assert.Contains(@"d06\", screen);
+        Assert.DoesNotContain(@"d00\", screen);
+        Assert.Equal("d00", p.Current!.Label); // the highlight stays, out of view
+
+        Wheel(p, list, down: true, notches: 20); // stops at the end
+        screen = Screen(p, 80, 12);
+        Assert.Contains(@"d29\", screen);
+        Assert.Contains(@"d24\", screen);
+        Wheel(p, list, down: false);
+        Assert.Contains(@"d21\", Screen(p, 80, 12));
+
+        Press(p, KeyPress.Down); // the key moves from the highlight, and the view follows it
+        Assert.Equal("d01", p.Current!.Label);
+        screen = Screen(p, 80, 12);
+        Assert.Contains(@"d01\", screen);
+        Assert.DoesNotContain(@"d29\", screen);
+
+        Wheel(p, list, down: false, notches: 20); // and stops at the start
+        Assert.Contains("this folder", Screen(p, 80, 12));
+    }
+
+    [Fact]
+    public void The_wheel_over_the_pane_scrolls_the_pane()
+    {
+        using var s = new Setup();
+        var alpha = s.Tmp.Dir("alpha");
+        for (var i = 0; i < 30; i++)
+            File.WriteAllText(Path.Join(alpha, $"f{i:00}.txt"), "");
+        var p = s.Picker();
+        var pane = Find(p, "f00.txt", 80, 12);
+        Wheel(p, pane, down: true, notches: 2);
+        var screen = Screen(p, 80, 12);
+        Assert.DoesNotContain("f05.txt", screen);
+        Assert.Contains("f06.txt", screen);
+        Assert.Contains("f11.txt", screen);
+        Assert.Contains(@"> alpha\", screen); // the list didn't move
+        Assert.Equal("alpha", p.Current!.Label);
+
+        Click(p, Find(p, "f08.txt", 80, 12));
+        Assert.Equal("f08.txt", p.Listing[p.PaneSelected].Name);
+        Assert.Contains("f06.txt", Screen(p, 80, 12)); // a click doesn't move the view
+    }
+
+    [Fact]
+    public void The_mouse_does_nothing_while_a_bookmark_is_named()
+    {
+        var (s, alpha, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker();
+        var beta = Find(p, @"beta\");
+        p.Handle(KeyPress.CtrlKey('b'));
+        DoubleClick(p, beta);
+        Wheel(p, beta, down: true);
+        Assert.Equal(alpha, p.BookmarkPath);
+        Assert.Equal("alpha", p.Current!.Label);
+        Assert.False(p.Done);
+    }
 }

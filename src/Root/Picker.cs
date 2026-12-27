@@ -45,6 +45,10 @@ internal sealed class TextBox
         Caret = text.Length;
     }
 
+    /// <summary>Puts the caret at <paramref name="index"/>, which should be at the start of a
+    /// character, not inside a surrogate pair.</summary>
+    public void MoveCaret(int index) => Caret = Math.Clamp(index, 0, Text.Length);
+
     /// <summary>
     /// Applies an editing key. Returns false if <paramref name="key"/> isn't one, and says
     /// in <paramref name="changed"/> whether the text changed.
@@ -151,11 +155,27 @@ internal enum PickerFocus
 /// With an empty search, the highlight starts on the first real row (not "." or "..") so
 /// that Enter takes you somewhere new; once you've browsed elsewhere it starts on ".", so
 /// Enter goes to the folder you're looking at.
+/// <para>
+/// The mouse (<see cref="Handle(MouseInput)"/>), as Matthew chose it (2026-12-27): a click
+/// highlights a row in either list, and a double-click does what Enter does there. The wheel
+/// scrolls the list under the pointer and leaves the highlight where it is; the next key
+/// brings the highlight back into view. A click in the search box puts typing back there,
+/// with the caret where it landed.
+/// </para>
 /// </remarks>
 internal sealed class Picker
 {
     /// <summary>Most rows the right-hand pane lists.</summary>
     public const int PaneLimit = 1000;
+
+    /// <summary>Rows one notch of the wheel scrolls.</summary>
+    public const int WheelRows = 3;
+
+    /// <summary>A rectangle of cells.</summary>
+    private readonly record struct Area(int X, int Y, int Width, int Height)
+    {
+        public bool Contains(int x, int y) => x >= X && x < X + Width && y >= Y && y < Y + Height;
+    }
 
     private readonly Config _config;
     private readonly Bookmarks _bookmarks;
@@ -168,6 +188,21 @@ internal sealed class Picker
     private int _paneTop;
     private int _listRows = 10;
     private int _paneRows = 10;
+
+    // Where the last Render put things, for the mouse.
+    private Area _searchBox;
+    private Area _listArea;
+    private Area _paneBox;
+    private Area _paneArea;
+    private int _searchTextX;
+    private int _searchTextFrom;
+
+    // The wheel moved a list's view away from its highlight; the next key brings it back.
+    private bool _listScrolled;
+    private bool _paneScrolled;
+
+    // The row the last click landed on: a double-click acts only on the row it highlighted.
+    private (bool Pane, int Index)? _lastClick;
 
     /// <param name="open">Opens a file with its usual program; returns an error message or null.</param>
     public Picker(Config config, Bookmarks bookmarks, History history, string startDir, Func<string, string?> open)
@@ -232,6 +267,9 @@ internal sealed class Picker
             return;
         Message = null;
         MessageIsError = false;
+        _listScrolled = false;
+        _paneScrolled = false;
+        _lastClick = null;
         if (BookmarkPath is not null)
         {
             HandleBookmarkName(key);
@@ -379,6 +417,101 @@ internal sealed class Picker
         _bookmarkName.Edit(key, out _);
     }
 
+    // ---- the mouse ----
+
+    /// <summary>A click or a turn of the wheel, at a cell of the screen last rendered.
+    /// While a bookmark is being named, the mouse does nothing.</summary>
+    public void Handle(MouseInput mouse)
+    {
+        if (Done || BookmarkPath is not null)
+            return;
+        var (x, y) = (mouse.X, mouse.Y);
+        if (mouse.Action is MouseAction.WheelUp or MouseAction.WheelDown)
+        {
+            Scroll(_paneBox.Contains(x, y), mouse.Action == MouseAction.WheelUp ? -WheelRows : WheelRows);
+            return;
+        }
+        Message = null;
+        MessageIsError = false;
+        var row = RowAt(x, y);
+        var twice = mouse.Action == MouseAction.DoubleClick && row is not null && row == _lastClick;
+        _lastClick = row;
+        if (_searchBox.Contains(x, y))
+        {
+            Focus = PickerFocus.Search;
+            if (y == 1 && x >= _searchTextX)
+                _search.MoveCaret(CaretAt(x));
+            return;
+        }
+        if (row is not var (pane, index))
+            return;
+        if (twice)
+            _lastClick = null; // a third click starts again
+        if (!pane)
+        {
+            Focus = PickerFocus.Search;
+            Selected = index;
+            _listScrolled = false;
+            if (twice)
+                Choose();
+            return;
+        }
+        if (!Listing.Exists(e => !e.IsMarker))
+        {
+            Message = "Nothing in this folder to open.";
+            return;
+        }
+        Focus = PickerFocus.Pane;
+        PaneSelected = index;
+        _paneScrolled = false;
+        if (twice)
+            HandlePane(KeyPress.Of(KeyPress.Enter));
+    }
+
+    /// <summary>The row of either list drawn at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    private (bool Pane, int Index)? RowAt(int x, int y)
+    {
+        if (_listArea.Contains(x, y) && _top + y - _listArea.Y < Rows.Count)
+            return (false, _top + y - _listArea.Y);
+        if (_paneArea.Contains(x, y) && _paneTop + y - _paneArea.Y < Listing.Count)
+            return (true, _paneTop + y - _paneArea.Y);
+        return null;
+    }
+
+    /// <summary>Where in the search text a click at column <paramref name="x"/> puts the caret:
+    /// before the character drawn there, or after it on the right half of a wide one.</summary>
+    private int CaretAt(int x)
+    {
+        var text = _search.Text;
+        var column = _searchTextX;
+        var i = _searchTextFrom;
+        while (i < text.Length)
+        {
+            System.Text.Rune.DecodeFromUtf16(text.AsSpan(i), out var rune, out var length);
+            var width = TextWidth.Of(rune);
+            if (x < column + width)
+                return x > column ? i + length : i;
+            column += width;
+            i += length;
+        }
+        return text.Length;
+    }
+
+    private void Scroll(bool pane, int delta)
+    {
+        _lastClick = null; // the rows have moved under the pointer
+        if (pane)
+        {
+            _paneTop = Math.Clamp(_paneTop + delta, 0, Math.Max(0, Listing.Count - _paneRows));
+            _paneScrolled = true;
+        }
+        else
+        {
+            _top = Math.Clamp(_top + delta, 0, Math.Max(0, Rows.Count - _listRows));
+            _listScrolled = true;
+        }
+    }
+
     // ---- actions ----
 
     private void Refresh()
@@ -387,6 +520,8 @@ internal sealed class Picker
         Rows = _context.Collect(_search.Text);
         Selected = DefaultSelection();
         _top = 0;
+        _listScrolled = false;
+        _lastClick = null;
     }
 
     private int DefaultSelection()
@@ -587,6 +722,9 @@ internal sealed class Picker
         Listing = path is null ? [] : FolderListing.List(path, _config.ShowHidden, PaneLimit);
         PaneSelected = 0;
         _paneTop = 0;
+        _paneScrolled = false;
+        if (_lastClick is { Pane: true })
+            _lastClick = null;
         if (Focus == PickerFocus.Pane)
             Focus = PickerFocus.Search;
     }
@@ -616,6 +754,7 @@ internal sealed class Picker
     {
         UpdateListing();
         Cursor = null;
+        _searchBox = _listArea = _paneBox = _paneArea = default;
         int w = c.Width, h = c.Height;
         if (w < 30 || h < 8)
         {
@@ -625,6 +764,7 @@ internal sealed class Picker
 
         // Search box: rows 0-2.
         var naming = BookmarkPath is not null;
+        _searchBox = new Area(0, 0, w, 3);
         c.Box(0, 0, w, 3, Focus == PickerFocus.Search || naming ? ActiveBorder : Border,
             naming ? "bookmark" : "root", Title);
         if (naming)
@@ -639,6 +779,8 @@ internal sealed class Picker
             var right = w - 3 - TextWidth.Of(count);
             if (count.Length > 0)
                 c.Put(right + 1, 1, count, Dim, w - 2);
+            _searchTextX = x;
+            _searchTextFrom = 0;
             if (_search.Text.Length == 0)
             {
                 c.Put(x, 1, "type to search, or browse with the arrow keys", Dim, right);
@@ -647,7 +789,7 @@ internal sealed class Picker
             }
             else
             {
-                DrawTextBox(c, _search, x, 1, right, showCaret: Focus == PickerFocus.Search);
+                _searchTextFrom = DrawTextBox(c, _search, x, 1, right, showCaret: Focus == PickerFocus.Search);
             }
         }
 
@@ -660,19 +802,24 @@ internal sealed class Picker
         _paneRows = _listRows;
         c.Box(0, paneTop, leftWidth, paneHeight, Focus == PickerFocus.Search && !naming ? ActiveBorder : Border,
             BrowseDir, Title, Clip.Start);
+        _listArea = new Area(1, paneTop + 1, leftWidth - 2, _listRows);
         DrawList(c, 1, paneTop + 1, leftWidth - 2);
         if (rightWidth >= 8)
         {
             var name = ListingFolder is null ? "" : PathUtil.Name(ListingFolder) is { Length: > 0 } n ? n : ListingFolder;
             c.Box(leftWidth, paneTop, rightWidth, paneHeight, Focus == PickerFocus.Pane ? ActiveBorder : Border,
                 name, Title);
+            _paneBox = new Area(leftWidth, paneTop, rightWidth, paneHeight);
+            _paneArea = new Area(leftWidth + 1, paneTop + 1, rightWidth - 2, _paneRows);
             DrawPane(c, leftWidth + 1, paneTop + 1, rightWidth - 2);
         }
 
         DrawBottomLine(c, h - 1, naming);
     }
 
-    private void DrawTextBox(Canvas c, TextBox box, int x, int y, int right, bool showCaret)
+    /// <summary>Draws a text box's text from column <paramref name="x"/>; returns the index of
+    /// the first character shown.</summary>
+    private int DrawTextBox(Canvas c, TextBox box, int x, int y, int right, bool showCaret)
     {
         // Keep the caret in view: drop text from the start until it fits.
         var room = right - x - 1;
@@ -683,6 +830,7 @@ internal sealed class Picker
         c.Put(x, y, box.Text[start..], Plain, right);
         if (showCaret)
             Cursor = (Math.Min(caretX, right - 1), y);
+        return start;
     }
 
     private static readonly Style Plain = Style.Plain;
@@ -695,10 +843,13 @@ internal sealed class Picker
             c.Put(x + 1, y, Query.Length > 0 ? "no folders match" : "nothing here", Dim, x + width);
             return;
         }
-        if (Selected < _top)
-            _top = Selected;
-        if (Selected >= _top + rows)
-            _top = Selected - rows + 1;
+        if (!_listScrolled)
+        {
+            if (Selected < _top)
+                _top = Selected;
+            if (Selected >= _top + rows)
+                _top = Selected - rows + 1;
+        }
         _top = Math.Clamp(_top, 0, Math.Max(0, Rows.Count - rows));
 
         for (var i = 0; i < rows && _top + i < Rows.Count; i++)
@@ -741,10 +892,13 @@ internal sealed class Picker
         var rows = _paneRows;
         if (Listing.Count == 0)
             return;
-        if (PaneSelected < _paneTop)
-            _paneTop = PaneSelected;
-        if (PaneSelected >= _paneTop + rows)
-            _paneTop = PaneSelected - rows + 1;
+        if (!_paneScrolled)
+        {
+            if (PaneSelected < _paneTop)
+                _paneTop = PaneSelected;
+            if (PaneSelected >= _paneTop + rows)
+                _paneTop = PaneSelected - rows + 1;
+        }
         _paneTop = Math.Clamp(_paneTop, 0, Math.Max(0, Listing.Count - rows));
         var focused = Focus == PickerFocus.Pane;
         for (var i = 0; i < rows && _paneTop + i < Listing.Count; i++)

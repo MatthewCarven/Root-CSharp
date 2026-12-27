@@ -48,7 +48,13 @@ right.
 
 ## Next (Matthew, 2026-12-27)
 
-- [ ] Mouse: wheel to scroll, click to pick.
+- [x] Mouse (2026-12-27), as Matthew chose it: a click highlights a row in either list, a
+      double-click does what Enter does there, the wheel scrolls the list under the pointer
+      (3 rows a notch) and leaves the highlight, and a click in the search box puts typing
+      back there with the caret at the click. Tested headless through ConPTY. See WORKLOG.
+- [ ] Matthew tries the mouse in Windows Terminal (and the Claude app's Terminal panel if
+      he likes), with `publish\root.exe` and `. .\publish\try-root.ps1`. Not seen on a
+      real screen yet, and neither is a plain console window.
 - [ ] Theme / colours setting.
 
 ## Later, maybe

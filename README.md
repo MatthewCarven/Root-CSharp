@@ -51,6 +51,18 @@ With nothing typed, the highlight starts on the first real row, so Enter takes y
 somewhere new; once you've browsed elsewhere it starts on `.`, so Enter goes to the folder
 you're looking at.
 
+The mouse works too:
+
+| Mouse | Does |
+|---|---|
+| click a row | highlight it (in the folder list, the right pane then shows what's in it) |
+| double-click a row | what Enter does there: go to the folder (on `..`, up a level), or open a file |
+| click the search box | type there again, with the caret where you clicked |
+| wheel | scroll the list under the pointer, 3 rows a notch; the highlight stays put, and the next key brings it back into view |
+
+While the picker is open, the mouse belongs to it: to select text in Windows Terminal,
+hold Shift as you drag. In a console window, quick edit is off until the picker closes.
+
 ## Commands
 
 ```
@@ -127,9 +139,9 @@ dotnet publish src\Root\Root.csproj -c Release -r win-x64 -o publish
 The first line puts `vswhere.exe` on PATH; without it the native link step fails with
 "'vswhere.exe' is not recognized".
 
-The picker's tests run the real root.exe in a pseudo console (ConPTY), headless, and the
-wrapper tests run PowerShell 5.1, PowerShell 7 and cmd through it with a folder named
-`café ✓`. They use the root.exe built with the tests; to run them against a published
+The picker's tests run the real root.exe in a pseudo console (ConPTY), headless, with keys
+and the mouse sent as a terminal sends them, and the wrapper tests run PowerShell 5.1,
+PowerShell 7 and cmd through it with a folder named `café ✓`. They use the root.exe built with the tests; to run them against a published
 native exe instead:
 
 ```powershell
@@ -161,8 +173,8 @@ tag, with that run's root.exe and `SHA256SUMS.txt` attached. A tag with a hyphen
 | File | What it does |
 |---|---|
 | `src/Root/Cli.cs` | The commands, and the picker's loop |
-| `src/Root/Picker.cs` | The picker: keys in, screen out, no console |
-| `src/Root/Tui.cs` | Drawing and key helpers: canvas, boxes, colours, widths, the console |
+| `src/Root/Picker.cs` | The picker: keys and the mouse in, screen out, no console |
+| `src/Root/Tui.cs` | Drawing and input helpers: canvas, boxes, colours, widths, keys, the mouse, the console |
 | `src/Root/ShellInstall.cs` | The wrappers, `install-shell` and `uninstall-shell` |
 | `src/Root/Candidates.cs` | The folder list: bookmarks, recents, subfolders, search roots |
 | `src/Root/FolderListing.cs` | A folder's contents, for the right-hand pane |

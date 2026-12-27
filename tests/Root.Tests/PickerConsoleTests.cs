@@ -220,6 +220,39 @@ public class PickerConsoleTests
         Done(pty, 130);
     }
 
+    /// <summary>
+    /// The mouse through the pseudo console, as Windows Terminal sends it: SGR mouse reports,
+    /// which ConPTY turns into mouse events. ConPTY asks the terminal for those reports only
+    /// when the program has mouse input on and quick edit off.
+    /// </summary>
+    [Fact]
+    public void The_wheel_scrolls_a_click_highlights_and_a_double_click_goes()
+    {
+        using var tmp = new TempDir();
+        for (var i = 0; i < 30; i++)
+            tmp.Dir($"d{i:00}");
+        var d10 = Path.Join(tmp.Root, "d10");
+        using var pty = StartRoot(tmp, 90, 20); // 14 rows of the list show
+        pty.Expect(@"> d11\");
+        Assert.Contains(@"\e[?1003;1006h", pty.Raw);
+
+        var (x, y) = pty.Look(s => (s.FindColumn(s.FindRow(@"> d00\"), "d00"), s.FindRow(@"> d00\")));
+        pty.Send(ConPty.Wheel(x, y, down: true) + ConPty.Wheel(x, y, down: true) + ConPty.Wheel(x, y, down: true));
+        pty.Send(ConPty.Wheel(x, y, down: false)); // three down, one up: six rows down
+        Assert.True(pty.WaitFor(s => s.Contains(@"> d17\") && !s.Contains(@"> d03\") && s.Contains(@"> d04\")), pty.Text());
+
+        var row = pty.Look(s => s.FindRow(@"> d10\"));
+        pty.Send(ConPty.Click(x, row));
+        Assert.True(pty.WaitFor(s => s.Row(3).Contains(" d10 ")), pty.Text()); // the pane shows d10
+        pty.Settle();
+        Assert.False(pty.HasExited);
+
+        pty.Send(ConPty.Click(x, row) + ConPty.Click(x, row));
+        Done(pty, 0);
+        Assert.True(pty.Look(s => s.Contains(d10)), pty.Text());
+        Assert.True(History.Load(tmp.Paths.HistoryFile).Entries.ContainsKey(d10));
+    }
+
     // ---- the whole chain, through each shell's wrapper ----
 
     private sealed class Chain : IDisposable
@@ -268,17 +301,37 @@ public class PickerConsoleTests
     // "é" so that only café ✓ matches: the search also matches whole paths.
     private static readonly string[] PickCafe = ["café", "expect:1 found", "expect:café ✓", ConPty.Enter];
 
+    /// <summary>A PowerShell function that reads the console's input mode.</summary>
+    private const string GetInputMode = """
+        Add-Type -Namespace W -Name M -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);'
+        function Get-InputMode { $m = [uint32]0; [void][W.M]::GetConsoleMode([W.M]::GetStdHandle(-10), [ref]$m); $m }
+        """;
+
+    /// <summary>The script's result is "folder|exit code|code page before|after|input mode
+    /// before|after".</summary>
     private static string PowerShellScript(Chain chain)
     {
         var wrapper = chain.Script("wrapper.ps1", ShellInstall.PowerShellWrapper(chain.Exe));
         return chain.Script("run.ps1", $"""
+            {GetInputMode}
             $before = [Console]::OutputEncoding.CodePage
+            $modeBefore = Get-InputMode
             . '{wrapper}'
             root
             $code = $LASTEXITCODE
             $after = [Console]::OutputEncoding.CodePage
-            [IO.File]::WriteAllText('{chain.Result}', "$((Get-Location).Path)|$code|$before|$after", [Text.UTF8Encoding]::new($false))
+            $modeAfter = Get-InputMode
+            [IO.File]::WriteAllText('{chain.Result}', "$((Get-Location).Path)|$code|$before|$after|$modeBefore|$modeAfter", [Text.UTF8Encoding]::new($false))
             """);
+    }
+
+    /// <summary>The picker turns quick edit off for the mouse: the console's input mode, quick
+    /// edit and all, must be as it was afterwards, or selecting text in a console window stops
+    /// working.</summary>
+    private static void AssertInputModePutBack(string[] r)
+    {
+        Assert.True((uint.Parse(r[4]) & 0x40) != 0, $"quick edit wasn't on to begin with (mode {r[4]}), so this proves nothing");
+        Assert.Equal(r[4], r[5]);
     }
 
     [Fact]
@@ -290,6 +343,7 @@ public class PickerConsoleTests
         Assert.Equal(chain.Cafe, r[0]);
         Assert.Equal("0", r[1]);
         Assert.Equal(r[2], r[3]); // the console's code page is put back
+        AssertInputModePutBack(r);
     }
 
     [PwshFact]
@@ -301,6 +355,7 @@ public class PickerConsoleTests
         Assert.Equal(chain.Cafe, r[0]);
         Assert.Equal("0", r[1]);
         Assert.Equal(r[2], r[3]);
+        AssertInputModePutBack(r);
     }
 
     [Fact]
@@ -311,6 +366,7 @@ public class PickerConsoleTests
         var r = chain.Run($"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\"", ConPty.Escape);
         Assert.Equal(chain.Tmp.Root, r[0]);
         Assert.Equal("130", r[1]);
+        AssertInputModePutBack(r);
     }
 
     [Fact]

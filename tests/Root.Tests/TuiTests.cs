@@ -4,6 +4,55 @@ namespace Root.Tests;
 
 public class TuiTests
 {
+    [Fact]
+    public void The_mouse_decoder_reports_left_presses_and_double_clicks()
+    {
+        var d = new MouseDecoder();
+        Assert.Equal(new MouseInput(MouseAction.Click, 4, 2), d.Decode(4, 2, 0x1, 0));
+        Assert.Null(d.Decode(4, 2, 0x0, 0)); // released
+        Assert.Equal(new MouseInput(MouseAction.DoubleClick, 4, 2), d.Decode(4, 2, 0x1, MouseDecoder.DoubleClicked));
+        Assert.Null(d.Decode(4, 2, 0x0, 0));
+        Assert.Null(d.Decode(6, 3, 0x0, MouseDecoder.Moved));
+    }
+
+    [Fact]
+    public void The_mouse_decoder_ignores_drags_and_the_other_buttons()
+    {
+        var d = new MouseDecoder();
+        Assert.Null(d.Decode(1, 1, 0x2, 0)); // right down
+        Assert.Equal(MouseAction.Click, d.Decode(1, 1, 0x3, 0)?.Action); // left down too
+        Assert.Null(d.Decode(2, 1, 0x3, MouseDecoder.Moved)); // dragging
+        Assert.Null(d.Decode(2, 1, 0x1, 0)); // right up
+        Assert.Null(d.Decode(3, 1, 0x1, 0)); // still held: no new press
+        Assert.Null(d.Decode(3, 1, 0x0, 0));
+        Assert.Null(d.Decode(3, 1, 0x4, 0)); // the middle button
+    }
+
+    [Theory]
+    [InlineData(0x00800000u, true)]  // ConPTY: +128
+    [InlineData(0xFF800000u, false)] // ConPTY: -128
+    [InlineData(0x00780000u, true)]  // a console window: +120
+    [InlineData(0xFF880000u, false)] // a console window: -120
+    public void The_mouse_decoder_reports_the_wheel_by_its_sign(uint buttons, bool up) =>
+        Assert.Equal(new MouseInput(up ? MouseAction.WheelUp : MouseAction.WheelDown, 7, 3),
+            new MouseDecoder().Decode(7, 3, buttons, MouseDecoder.Wheeled));
+
+    [Fact]
+    public void The_mouse_decoder_ignores_the_sideways_wheel()
+    {
+        var d = new MouseDecoder();
+        Assert.Null(d.Decode(7, 3, 0x00780000, MouseDecoder.HWheeled));
+        Assert.Equal(MouseAction.WheelDown, d.Decode(7, 3, 0xFF880000, MouseDecoder.Wheeled)?.Action);
+        Assert.Equal(MouseAction.Click, d.Decode(7, 3, 0x1, 0)?.Action); // the turns didn't count as presses
+    }
+
+    [Theory]
+    [InlineData(0x1F7u, 0x1B8u)] // what every shell here hands over: quick edit goes off, insert and auto-position stay
+    [InlineData(0x0D7u, 0x098u)] // insert and auto-position off stay off
+    [InlineData(0x007u, 0x018u)] // no extended flags: quick edit's state is unknown, so it's left alone
+    public void The_picker_turns_on_the_mouse_and_quick_edit_off_only_when_it_can_be_put_back(uint found, uint expected) =>
+        Assert.Equal(expected, Terminal.PickerInputMode(found));
+
     [Theory]
     [InlineData("abc", 3)]
     [InlineData("café", 4)]

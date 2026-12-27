@@ -37,6 +37,64 @@ internal readonly record struct KeyPress(int Vk, char Char = '\0', bool Ctrl = f
     }, Ctrl: ctrl, Shift: shift);
 }
 
+/// <summary>What the mouse did, as far as the picker cares.</summary>
+internal enum MouseAction
+{
+    /// <summary>The left button went down.</summary>
+    Click,
+
+    /// <summary>The left button went down the second time of a double-click.</summary>
+    DoubleClick,
+
+    WheelUp,
+    WheelDown,
+}
+
+/// <summary>A mouse event at a cell of the window: column <paramref name="X"/> and row
+/// <paramref name="Y"/>, from 0 at the top left.</summary>
+internal readonly record struct MouseInput(MouseAction Action, int X, int Y);
+
+/// <summary>One thing the console read: a key press, or a mouse event when
+/// <see cref="Mouse"/> is set.</summary>
+internal readonly record struct ConsoleInput(KeyPress Key, MouseInput? Mouse = null)
+{
+    public static implicit operator ConsoleInput(KeyPress key) => new(key);
+    public static implicit operator ConsoleInput(MouseInput mouse) => new(default, mouse);
+}
+
+/// <summary>
+/// Turns the console's mouse records into <see cref="MouseInput"/>: presses of the left
+/// button and turns of the wheel. Moves, releases, drags and the other buttons are dropped.
+/// </summary>
+internal sealed class MouseDecoder
+{
+    public const uint LeftButton = 0x1;
+    public const uint Moved = 0x1, DoubleClicked = 0x2, Wheeled = 0x4, HWheeled = 0x8;
+
+    private uint _buttons;
+
+    /// <param name="x">The column, already made relative to the window.</param>
+    /// <param name="y">The row, already made relative to the window.</param>
+    /// <param name="buttons">dwButtonState: the buttons held, or for the wheel the turn in
+    /// the high word (ConPTY gives ±128 a notch, a console window ±120).</param>
+    /// <param name="flags">dwEventFlags.</param>
+    public MouseInput? Decode(int x, int y, uint buttons, uint flags)
+    {
+        if ((flags & Wheeled) != 0)
+        {
+            var delta = (short)(buttons >> 16);
+            return delta == 0 ? null : new MouseInput(delta > 0 ? MouseAction.WheelUp : MouseAction.WheelDown, x, y);
+        }
+        if ((flags & HWheeled) != 0)
+            return null;
+        var pressed = buttons & ~_buttons & 0xFFFF;
+        _buttons = buttons & 0xFFFF;
+        if ((flags & Moved) != 0 || (pressed & LeftButton) == 0)
+            return null;
+        return new MouseInput((flags & DoubleClicked) != 0 ? MouseAction.DoubleClick : MouseAction.Click, x, y);
+    }
+}
+
 /// <summary>Colours are the terminal's own 16 (0-15), so they follow its colour scheme; -1 is
 /// the terminal's default. <c>default(Style)</c> is plain text.</summary>
 internal readonly record struct Style
@@ -309,23 +367,25 @@ internal sealed class Canvas
 }
 
 /// <summary>
-/// The console, taken over for the picker: the alternate screen, keys as key events, and
-/// drawing through CONOUT$ and CONIN$ directly, so the program's own stdout stays free for
-/// handing the chosen folder to the shell wrapper. Dispose puts everything back.
+/// The console, taken over for the picker: the alternate screen, keys as key events, the
+/// mouse, and drawing through CONOUT$ and CONIN$ directly, so the program's own stdout stays
+/// free for handing the chosen folder to the shell wrapper. Dispose puts everything back.
 /// </summary>
 internal sealed partial class Terminal : IDisposable
 {
     private const uint GenericRead = 0x80000000, GenericWrite = 0x40000000;
     private const uint ShareRead = 1, ShareWrite = 2, OpenExisting = 3;
-    private const uint EnableWindowInput = 0x0008;
+    private const uint EnableWindowInput = 0x0008, EnableMouseInput = 0x0010, EnableInsertMode = 0x0020;
+    private const uint EnableExtendedFlags = 0x0080, EnableAutoPosition = 0x0100;
     private const uint EnableProcessedOutput = 0x0001, EnableVirtualTerminalProcessing = 0x0004;
-    private const ushort KeyEvent = 1, WindowBufferSizeEvent = 4, FocusEvent = 0x10;
+    private const ushort KeyEvent = 1, MouseEvent = 2, WindowBufferSizeEvent = 4, FocusEvent = 0x10;
     private const uint RightAlt = 0x1, LeftAlt = 0x2, RightCtrl = 0x4, LeftCtrl = 0x8, ShiftPressed = 0x10;
 
     private readonly nint _in;
     private readonly nint _out;
     private readonly uint _inMode;
     private readonly uint _outMode;
+    private readonly MouseDecoder _mouse = new();
     private string[]? _shown;
     private int _shownWidth;
     private char _highSurrogate;
@@ -353,8 +413,8 @@ internal sealed partial class Terminal : IDisposable
             throw new RootException("the picker needs a console window to run in.");
         }
         // Keys arrive as key events: no line editing, no echo, and Ctrl+C is a key like any
-        // other rather than a signal. Window resizes arrive as events too.
-        SetConsoleMode(input, EnableWindowInput);
+        // other rather than a signal. Window resizes and the mouse arrive as events too.
+        SetConsoleMode(input, PickerInputMode(inMode));
         // No wrap at the end of a line, so writing the last column of the last row never scrolls.
         if (!SetConsoleMode(output, EnableProcessedOutput | EnableVirtualTerminalProcessing))
         {
@@ -374,6 +434,19 @@ internal sealed partial class Terminal : IDisposable
 
     private PosixSignalRegistration? _breakHandler;
 
+    /// <summary>
+    /// The input mode while the picker runs, given the one it found. Quick edit (selecting
+    /// text with the mouse) goes off, or a console window keeps the clicks for itself; ConPTY
+    /// also only asks the terminal (Windows Terminal) for mouse reports with it off. The
+    /// mode found comes back on Dispose, quick edit with it. A mode read without
+    /// ENABLE_EXTENDED_FLAGS doesn't say whether quick edit was on, so it couldn't be put
+    /// back: then quick edit is left alone, and the mouse may not reach the picker.
+    /// </summary>
+    internal static uint PickerInputMode(uint found) =>
+        (found & EnableExtendedFlags) != 0
+            ? EnableWindowInput | EnableMouseInput | EnableExtendedFlags | (found & (EnableInsertMode | EnableAutoPosition))
+            : EnableWindowInput | EnableMouseInput;
+
     /// <summary>The visible window, in cells.</summary>
     public (int Width, int Height) Size()
     {
@@ -383,15 +456,17 @@ internal sealed partial class Terminal : IDisposable
     }
 
     /// <summary>
-    /// Waits for input, then returns every key press waiting, so a held key or fast typing
-    /// is handled in one go and drawn once. <paramref name="redraw"/> says whether the whole
-    /// screen wants drawing again: the window changed size, or got the focus back (a program
-    /// opened from the picker may have written on the console meanwhile).
+    /// Waits for input, then returns every key press and mouse click or wheel turn waiting,
+    /// so a held key or fast typing is handled in one go and drawn once. Input the picker
+    /// doesn't use (key releases, the mouse moving) doesn't end the wait.
+    /// <paramref name="redraw"/> says whether the whole screen wants drawing again: the
+    /// window changed size, or got the focus back (a program opened from the picker may have
+    /// written on the console meanwhile).
     /// </summary>
-    public unsafe List<KeyPress> ReadKeys(out bool redraw)
+    public unsafe List<ConsoleInput> ReadInput(out bool redraw)
     {
         redraw = false;
-        var keys = new List<KeyPress>();
+        var inputs = new List<ConsoleInput>();
         var buffer = stackalloc InputRecord[64];
         do
         {
@@ -405,14 +480,30 @@ internal sealed partial class Terminal : IDisposable
                 else if (rec.EventType == FocusEvent && rec.KeyDown != 0) // bSetFocus shares KeyDown's place
                     redraw = true;
                 else if (rec.EventType == KeyEvent)
-                    AddKey(keys, ref rec);
+                    AddKey(inputs, ref rec);
+                else if (rec.EventType == MouseEvent)
+                    AddMouse(inputs, ref rec);
             }
         }
-        while (GetNumberOfConsoleInputEvents(_in, out var pending) && pending > 0);
-        return keys;
+        while ((inputs.Count == 0 && !redraw) || (GetNumberOfConsoleInputEvents(_in, out var pending) && pending > 0));
+        return inputs;
     }
 
-    private void AddKey(List<KeyPress> keys, ref InputRecord rec)
+    private void AddMouse(List<ConsoleInput> inputs, ref InputRecord rec)
+    {
+        // The position is in the screen buffer; a console window's buffer can be bigger than
+        // what it shows. (The alternate screen's isn't, and ConPTY's never is.)
+        int left = 0, top = 0;
+        if ((rec.MouseEventFlags & MouseDecoder.Moved) == 0 && GetConsoleScreenBufferInfo(_out, out var info))
+        {
+            left = info.WindowLeft;
+            top = info.WindowTop;
+        }
+        if (_mouse.Decode(rec.MouseX - left, rec.MouseY - top, rec.ButtonState, rec.MouseEventFlags) is { } mouse)
+            inputs.Add(mouse);
+    }
+
+    private void AddKey(List<ConsoleInput> keys, ref InputRecord rec)
     {
         var ch = (char)rec.UnicodeChar;
         var vk = rec.VirtualKeyCode;
@@ -510,12 +601,20 @@ internal sealed partial class Terminal : IDisposable
     private struct InputRecord
     {
         [FieldOffset(0)] public ushort EventType;
+
+        // KEY_EVENT_RECORD
         [FieldOffset(4)] public int KeyDown;
         [FieldOffset(8)] public ushort RepeatCount;
         [FieldOffset(10)] public ushort VirtualKeyCode;
         [FieldOffset(12)] public ushort VirtualScanCode;
         [FieldOffset(14)] public ushort UnicodeChar;
         [FieldOffset(16)] public uint ControlKeyState;
+
+        // MOUSE_EVENT_RECORD
+        [FieldOffset(4)] public short MouseX;
+        [FieldOffset(6)] public short MouseY;
+        [FieldOffset(8)] public uint ButtonState;
+        [FieldOffset(16)] public uint MouseEventFlags;
     }
 
     [StructLayout(LayoutKind.Sequential)]
