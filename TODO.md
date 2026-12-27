@@ -36,6 +36,20 @@ right.
       `.root` folder (2026-12-23). Checked: no `.root` entry left, the PATH is still
       REG_EXPAND_SZ with its `%USERPROFILE%` entry intact, and the folder is gone.
 
+## Releases
+
+- [x] A release job in CI (2026-12-27): pushing a tag `vX.Y.Z` that matches `Cli.Version`
+      makes a GitHub Release with the tested root.exe and `SHA256SUMS.txt`. README,
+      "Releasing", says how.
+- [ ] The first release, `v0.2.0`: Matthew's call, since it publishes the exe.
+- [ ] The README says MIT, but there's no `LICENSE` file, so releases ship without one.
+      Matthew's to add.
+
+## Next (Matthew, 2026-12-27)
+
+- [ ] Mouse: wheel to scroll, click to pick.
+- [ ] Theme / colours setting.
+
 ## Later, maybe
 
 - [ ] Folders with the Hidden or System attribute (`$Recycle.Bin`, `System Volume
@@ -43,9 +57,7 @@ right.
       starting with a dot. Hiding them too would be more Windows-like.
 - [ ] `[...]` in a search_roots pattern is taken literally; Python treats it as a set of
       characters. Nobody uses it today.
-- [ ] Theme / colours setting.
 - [ ] Show which letters of a row matched the search.
-- [ ] Mouse: wheel to scroll, click to pick.
 
 ## Left out on purpose (2026-12-22)
 

@@ -243,3 +243,26 @@ At Matthew's request the GitHub repo is now `Root-CSharp`, and its description s
 Edition" (it said C++). GitHub redirects the old `Root-CPP` URLs, but `origin`, the README's
 CI badge and `CLAUDE.md` now use the new name directly. The redirects stop working if a new
 repo called `Root-CPP` is ever made under his account.
+
+## 2026-12-27: a release job
+
+Matthew asked for one. `ci.yml` now does three more things:
+
+- Every run uploads the `root.exe` it tested as an artifact called `root-exe`.
+- On a tag, a step checks that the tag is `v` plus what `root --version` prints
+  (`Cli.Version`). If not, the run fails before anything is released. The version lives
+  only in `Cli.cs`, so this is how the two are kept in step.
+- A `release` job runs on `v*` tags after `test` passes, on ubuntu with `contents: write`.
+  It downloads the artifact and runs `gh release create` with `root.exe`,
+  `SHA256SUMS.txt`, a short note on installing and updating, `--generate-notes` and
+  `--verify-tag`. A tag with a hyphen gets `--prerelease`.
+
+The shape matches CEdit Tui's `ci.yml`, whose release job has made real releases with the
+same action versions (checkout v7, upload-artifact v7, download-artifact v8, all still the
+latest majors). Both scripts were run locally first. The release script ran with a
+stand-in `gh` for `v0.2.0` and `v0.3.0-rc1`, and the arguments came out right. The tag
+check passed `v0.2.0` and failed `v0.3.0` and `v0.2.0-rc1` with the error message. One
+slip on the way: the first local run's stand-in wasn't on PATH (a `C:/` path in bash's
+PATH), so the real `gh` ran. It stopped with "not a git repository" before any API call,
+and `gh release list` is still empty. A tag push is the only real test of the job itself.
+No tag has been pushed: the first release is Matthew's call.

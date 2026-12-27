@@ -71,9 +71,13 @@ root --version
 A program can't change its shell's folder, so `root` in the shell is a small wrapper: it
 runs root.exe, which prints the folder you chose, and goes there.
 
-1. Put `root.exe` where it will stay, in a folder you can write to.
+1. Download `root.exe` from the
+   [latest release](https://github.com/MatthewCarven/Root-CSharp/releases/latest), or build
+   it (below). Put it where it will stay, in a folder you can write to.
 2. Run it from there: `.\root.exe install-shell all` (or `powershell`, or `cmd`).
 3. Open a new window.
+
+To update, copy a newer `root.exe` over the old one. The wrappers don't change.
 
 - **PowerShell**: a `root` function goes into the console profile (`$PROFILE`) of each
   edition installed, 5.1 and 7, between `# >>> root shell wrapper >>>` markers. They're
@@ -134,7 +138,23 @@ $env:ROOT_TEST_EXE = "$PWD\publish\root.exe"; dotnet test Root.slnx --filter Pic
 
 CI (`.github/workflows/ci.yml`) runs all three on GitHub's Windows runner for every push
 and pull request. The publish treats warnings as errors there, so a trimming or AOT
-warning fails the run.
+warning fails the run. Each run keeps the root.exe it tested, as an artifact called
+`root-exe`.
+
+### Releasing
+
+1. Set the new version in `Cli.Version` (`src/Root/Cli.cs`), then commit and push.
+2. Tag that commit and push the tag:
+
+   ```powershell
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+CI runs as usual. If the tag doesn't match `root --version`, the run fails and nothing is
+released. If everything passes, a release job makes a GitHub Release named after the
+tag, with that run's root.exe and `SHA256SUMS.txt` attached. A tag with a hyphen, such as
+`v0.3.0-rc1`, makes a pre-release.
 
 ## Layout
 
