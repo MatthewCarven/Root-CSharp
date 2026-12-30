@@ -52,9 +52,10 @@ right.
       double-click does what Enter does there, the wheel scrolls the list under the pointer
       (3 rows a notch) and leaves the highlight, and a click in the search box puts typing
       back there with the caret at the click. Tested headless through ConPTY. See WORKLOG.
-- [ ] Matthew tries the mouse in Windows Terminal (and the Claude app's Terminal panel if
-      he likes), with `publish\root.exe` and `. .\publish\try-root.ps1`. Not seen on a
-      real screen yet, and neither is a plain console window.
+- [x] Matthew tried the mouse with `publish\root.exe` (2026-12-30): "All good i believe".
+      He didn't say in which terminals.
+- [ ] Matthew copies `publish\root.exe` over `%LOCALAPPDATA%\Programs\root\root.exe` when
+      he wants the mouse in his everyday shells. The wrappers don't change.
 - [ ] Theme / colours setting.
 
 ## Later, maybe

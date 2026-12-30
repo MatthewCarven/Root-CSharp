@@ -330,3 +330,7 @@ The native exe passes the 11 ConPTY tests too and is published to `publish\`.
 
 Not yet seen on a real screen: Windows Terminal, the Claude app's Terminal panel, or a
 plain console window. Matthew tries it with `. .\publish\try-root.ps1`.
+
+**2026-12-30:** Matthew tried the published build: "All good i believe". He didn't say
+which terminals he used. His installed root is still the old one until he copies
+`publish\root.exe` over it.
