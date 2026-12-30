@@ -178,6 +178,7 @@ internal sealed class Picker
     }
 
     private readonly Config _config;
+    private readonly Theme _theme;
     private readonly Bookmarks _bookmarks;
     private readonly History _history;
     private readonly Func<string, string?> _open;
@@ -205,9 +206,12 @@ internal sealed class Picker
     private (bool Pane, int Index)? _lastClick;
 
     /// <param name="open">Opens a file with its usual program; returns an error message or null.</param>
-    public Picker(Config config, Bookmarks bookmarks, History history, string startDir, Func<string, string?> open)
+    /// <param name="theme">The colours to draw in; <see cref="Theme.Dark"/> when null.</param>
+    public Picker(Config config, Bookmarks bookmarks, History history, string startDir, Func<string, string?> open,
+        Theme? theme = null)
     {
         _config = config;
+        _theme = theme ?? Theme.Dark;
         _bookmarks = bookmarks;
         _history = history;
         _open = open;
@@ -731,23 +735,18 @@ internal sealed class Picker
 
     // ---- drawing ----
 
-    private static readonly Style Dim = new(Style.Grey);
-    private static readonly Style Border = new(Style.Grey);
-    private static readonly Style ActiveBorder = new(Style.Cyan);
-    private static readonly Style Title = new(Style.BrightWhite, Bold: true);
-    private static readonly Style Bold = new(Bold: true);
-    private static readonly Style FolderName = new(Style.BrightBlue);
-    private static readonly Style KeyName = new(Style.BrightWhite, Bold: true);
-    private static readonly Style Note = new(Style.Yellow);
-    private static readonly Style Problem = new(Style.BrightRed);
-
-    private static Style IconStyle(Candidate c) => c.Source switch
+    private Style IconStyle(Candidate c) => c.Source switch
     {
-        Source.Bookmark => new Style(Style.Yellow, Bold: true),
-        Source.Recent => new Style(Style.Cyan, Bold: true),
-        Source.Search => new Style(Style.Magenta, Bold: true),
-        _ => new Style(Style.Blue, Bold: true),
+        Source.Bookmark => _theme.Bookmark,
+        Source.Recent => _theme.Recent,
+        Source.Search => _theme.Found,
+        _ => _theme.Subfolder,
     };
+
+    /// <summary>A box in the theme's colours; <paramref name="active"/> for the one with focus.</summary>
+    private void DrawBox(Canvas c, int x, int y, int w, int h, bool active, string title, Clip clip = Clip.End) =>
+        c.Box(x, y, w, h, active ? _theme.ActiveBorder : _theme.Border, title, _theme.Title, clip,
+            heavy: active && _theme.HeavyActiveBorder);
 
     /// <summary>Draws the whole picker onto <paramref name="c"/> and sets <see cref="Cursor"/>.</summary>
     public void Render(Canvas c)
@@ -758,32 +757,31 @@ internal sealed class Picker
         int w = c.Width, h = c.Height;
         if (w < 30 || h < 8)
         {
-            c.Put(0, 0, "window too small", Problem, w);
+            c.Put(0, 0, "window too small", _theme.Error, w);
             return;
         }
 
         // Search box: rows 0-2.
         var naming = BookmarkPath is not null;
         _searchBox = new Area(0, 0, w, 3);
-        c.Box(0, 0, w, 3, Focus == PickerFocus.Search || naming ? ActiveBorder : Border,
-            naming ? "bookmark" : "root", Title);
+        DrawBox(c, 0, 0, w, 3, Focus == PickerFocus.Search || naming, naming ? "bookmark" : "root");
         if (naming)
         {
-            var x = c.Put(2, 1, "name: ", Dim, w - 2);
+            var x = c.Put(2, 1, "name: ", _theme.Dim, w - 2);
             DrawTextBox(c, _bookmarkName, x, 1, w - 2, showCaret: true);
         }
         else
         {
-            var x = c.Put(2, 1, "› ", new Style(Style.Cyan, Bold: true), w - 2);
+            var x = c.Put(2, 1, "› ", _theme.Prompt, w - 2);
             var count = _search.Text.Length > 0 ? $"{Rows.Count} found" : "";
             var right = w - 3 - TextWidth.Of(count);
             if (count.Length > 0)
-                c.Put(right + 1, 1, count, Dim, w - 2);
+                c.Put(right + 1, 1, count, _theme.Dim, w - 2);
             _searchTextX = x;
             _searchTextFrom = 0;
             if (_search.Text.Length == 0)
             {
-                c.Put(x, 1, "type to search, or browse with the arrow keys", Dim, right);
+                c.Put(x, 1, "type to search, or browse with the arrow keys", _theme.Dim, right);
                 if (Focus == PickerFocus.Search)
                     Cursor = (x, 1);
             }
@@ -800,15 +798,13 @@ internal sealed class Picker
         var rightWidth = w - leftWidth;
         _listRows = Math.Max(1, paneHeight - 2);
         _paneRows = _listRows;
-        c.Box(0, paneTop, leftWidth, paneHeight, Focus == PickerFocus.Search && !naming ? ActiveBorder : Border,
-            BrowseDir, Title, Clip.Start);
+        DrawBox(c, 0, paneTop, leftWidth, paneHeight, Focus == PickerFocus.Search && !naming, BrowseDir, Clip.Start);
         _listArea = new Area(1, paneTop + 1, leftWidth - 2, _listRows);
         DrawList(c, 1, paneTop + 1, leftWidth - 2);
         if (rightWidth >= 8)
         {
             var name = ListingFolder is null ? "" : PathUtil.Name(ListingFolder) is { Length: > 0 } n ? n : ListingFolder;
-            c.Box(leftWidth, paneTop, rightWidth, paneHeight, Focus == PickerFocus.Pane ? ActiveBorder : Border,
-                name, Title);
+            DrawBox(c, leftWidth, paneTop, rightWidth, paneHeight, Focus == PickerFocus.Pane, name);
             _paneBox = new Area(leftWidth, paneTop, rightWidth, paneHeight);
             _paneArea = new Area(leftWidth + 1, paneTop + 1, rightWidth - 2, _paneRows);
             DrawPane(c, leftWidth + 1, paneTop + 1, rightWidth - 2);
@@ -827,20 +823,18 @@ internal sealed class Picker
         while (start < box.Caret && TextWidth.Of(box.Text[start..box.Caret]) > room)
             start += char.IsHighSurrogate(box.Text[start]) ? 2 : 1;
         var caretX = x + TextWidth.Of(box.Text[start..box.Caret]);
-        c.Put(x, y, box.Text[start..], Plain, right);
+        c.Put(x, y, box.Text[start..], _theme.Text, right);
         if (showCaret)
             Cursor = (Math.Min(caretX, right - 1), y);
         return start;
     }
-
-    private static readonly Style Plain = Style.Plain;
 
     private void DrawList(Canvas c, int x, int y, int width)
     {
         var rows = _listRows;
         if (Rows.Count == 0)
         {
-            c.Put(x + 1, y, Query.Length > 0 ? "no folders match" : "nothing here", Dim, x + width);
+            c.Put(x + 1, y, Query.Length > 0 ? "no folders match" : "nothing here", _theme.Dim, x + width);
             return;
         }
         if (!_listScrolled)
@@ -858,30 +852,30 @@ internal sealed class Picker
             var cand = Rows[index];
             var selected = index == Selected;
             var focused = Focus == PickerFocus.Search && BookmarkPath is null;
-            var bar = selected ? (focused ? new Style(Reverse: true) : new Style(Bg: Style.Grey)) : Plain;
-            Style Tint(Style s) => selected ? (focused ? s with { Reverse = true } : s with { Bg = Style.Grey }) : s;
+            var mark = focused ? _theme.Selection : _theme.SelectionUnfocused;
+            Style Tint(Style s) => selected ? Theme.Highlight(s, mark) : s;
 
-            c.Fill(x, y + i, width, 1, bar);
+            c.Fill(x, y + i, width, 1, Tint(_theme.Text));
             var right = x + width - 1;
             var cx = x + 1;
             if (cand.IsSpecial)
             {
-                cx = c.Put(cx, y + i, cand.Label.PadRight(4), Tint(Bold), right);
-                c.Put(cx, y + i, cand.IsSelfEntry ? "this folder" : "up a level", Tint(Dim), right);
+                cx = c.Put(cx, y + i, cand.Label.PadRight(4), Tint(_theme.Strong), right);
+                c.Put(cx, y + i, cand.IsSelfEntry ? "this folder" : "up a level", Tint(_theme.Dim), right);
                 continue;
             }
             cx = c.Put(cx, y + i, $"{cand.Icon} ", Tint(IconStyle(cand)), right);
             switch (cand.Source)
             {
                 case Source.Bookmark:
-                    cx = c.Put(cx, y + i, cand.Label, Tint(Bold), right);
-                    c.Put(cx + 2, y + i, cand.Path, Tint(Dim), right, Clip.Start);
+                    cx = c.Put(cx, y + i, cand.Label, Tint(_theme.Strong), right);
+                    c.Put(cx + 2, y + i, cand.Path, Tint(_theme.Dim), right, Clip.Start);
                     break;
                 case Source.Tree:
-                    c.Put(cx, y + i, cand.Label + "\\", Tint(Plain), right);
+                    c.Put(cx, y + i, cand.Label + "\\", Tint(_theme.Text), right);
                     break;
                 default:
-                    c.Put(cx, y + i, cand.Path, Tint(Plain), right, Clip.Start);
+                    c.Put(cx, y + i, cand.Path, Tint(_theme.Text), right, Clip.Start);
                     break;
             }
         }
@@ -905,10 +899,10 @@ internal sealed class Picker
         {
             var entry = Listing[_paneTop + i];
             var selected = focused && _paneTop + i == PaneSelected;
-            var style = entry.IsMarker ? Dim : entry.IsDir ? FolderName : Plain;
+            var style = entry.IsMarker ? _theme.Dim : entry.IsDir ? _theme.Folder : _theme.Text;
             if (selected)
-                style = style with { Reverse = true };
-            c.Fill(x, y + i, width, 1, selected ? new Style(Reverse: true) : Plain);
+                style = Theme.Highlight(style, _theme.Selection);
+            c.Fill(x, y + i, width, 1, selected ? Theme.Highlight(_theme.Text, _theme.Selection) : _theme.Text);
             // FolderListing marks folders with "/", the Python version's way; Windows uses "\".
             var name = entry.IsDir && entry.Name.EndsWith('/') ? entry.Name[..^1] + "\\" : entry.Name;
             c.Put(x + 1, y + i, name, style, x + width - 1);
@@ -919,7 +913,7 @@ internal sealed class Picker
     {
         if (Message is not null)
         {
-            c.Put(1, y, Message, MessageIsError ? Problem : Note, c.Width - 1);
+            c.Put(1, y, Message, MessageIsError ? _theme.Error : _theme.Note, c.Width - 1);
             return;
         }
         (string Key, string What)[] hints = naming
@@ -933,8 +927,8 @@ internal sealed class Picker
         {
             if (x + TextWidth.Of(key) + TextWidth.Of(what) + 1 >= c.Width)
                 break;
-            x = c.Put(x, y, key, KeyName, c.Width - 1);
-            x = c.Put(x + 1, y, what, Dim, c.Width - 1) + 2;
+            x = c.Put(x, y, key, _theme.Key, c.Width - 1);
+            x = c.Put(x + 1, y, what, _theme.Dim, c.Width - 1) + 2;
         }
     }
 }

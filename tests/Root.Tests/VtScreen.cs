@@ -119,7 +119,7 @@ internal sealed class VtScreen
         return result;
     }
 
-    private static int Basic(int i) => (i & 15) switch
+    public static int Basic(int i) => (i & 15) switch
     {
         0 => 0x0C0C0C, 1 => 0xC50F1F, 2 => 0x13A10E, 3 => 0xC19C00,
         4 => 0x0037DA, 5 => 0x881798, 6 => 0x3A96DD, 7 => 0xCCCCCC,

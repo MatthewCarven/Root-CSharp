@@ -63,6 +63,57 @@ The mouse works too:
 While the picker is open, the mouse belongs to it: to select text in Windows Terminal,
 hold Shift as you drag. In a console window, quick edit is off until the picker closes.
 
+### Colours
+
+Pick a theme in `config.toml` (`root config` shows where it is):
+
+```toml
+theme = "light"
+```
+
+| Theme | For |
+|---|---|
+| `dark` | dark backgrounds; the default |
+| `light` | light backgrounds: nothing in bright white, darker colours |
+| `mono` | no colour at all: bold, reverse video and an underline, and heavy lines round the box that has focus |
+| `high contrast` | bright colours only on a dark background, and heavy lines round the box that has focus |
+
+With no theme in the file, root uses `dark`, or `mono` when the `NO_COLOR` environment
+variable is set. A theme in the file wins over `NO_COLOR`.
+
+To change single parts of the theme, add a `[colors]` table (or `[colours]`) at the end
+of the file:
+
+```toml
+[colors]
+folder = "bright blue"
+border = "#5f87af"
+selection = "#264f78"
+```
+
+A colour is one of the terminal's own 16, which follow its colour scheme (`black`, `red`,
+`green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `grey`, and `bright red` and so on),
+`default` for the terminal's own text colour, or an exact `#rrggbb`, which doesn't follow
+the scheme. A part keeps its theme's bold when its colour changes.
+
+| Part | Colours |
+|---|---|
+| `text` | folder names and paths, file names, the search text |
+| `dim` | hints, the paths beside bookmarks, "this folder" and "up a level" |
+| `border`, `active_border` | box lines, and the box that has focus |
+| `title` | box titles |
+| `prompt` | the `›` before the search text |
+| `folder` | folders in the right-hand pane |
+| `key` | key names on the bottom line |
+| `note`, `error` | messages on the bottom line |
+| `bookmark`, `recent`, `found`, `subfolder` | the `*`, `~`, `?` and `>` marks in the list |
+| `selection` | the highlighted row's background, in place of reverse video |
+| `selection_unfocused` | the folder list's highlighted row while the pane has focus |
+
+A theme or colour root doesn't know stops it with a message naming the setting, as any
+other setting of the wrong kind does. The Python version ignores both settings. The heavy
+lines need a font that has them, such as Consolas or Cascadia; Lucida Console hasn't.
+
 ## Commands
 
 ```
@@ -114,7 +165,8 @@ bookmarks, history and settings carry straight over, and either version can be u
 while the other is installed:
 
 - `config.toml`: `search_roots`, `max_results`, `recent_limit`, `show_hidden`. The Python
-  version's `preview_delay_ms` and `gitignored` are left in the file and ignored.
+  version's `preview_delay_ms` and `gitignored` are left in the file and ignored, and it
+  ignores this version's `theme` and `[colors]` in turn.
 - `bookmarks.toml`: written in the same form the Python version writes it.
 - `history.json`: same frecency formula. Files opened from the picker go in its
   `launches` section, as the Python version records them.
@@ -175,6 +227,7 @@ tag, with that run's root.exe and `SHA256SUMS.txt` attached. A tag with a hyphen
 | `src/Root/Cli.cs` | The commands, and the picker's loop |
 | `src/Root/Picker.cs` | The picker: keys and the mouse in, screen out, no console |
 | `src/Root/Tui.cs` | Drawing and input helpers: canvas, boxes, colours, widths, keys, the mouse, the console |
+| `src/Root/Theme.cs` | The picker's themes, and the colours `config.toml` can change |
 | `src/Root/ShellInstall.cs` | The wrappers, `install-shell` and `uninstall-shell` |
 | `src/Root/Candidates.cs` | The folder list: bookmarks, recents, subfolders, search roots |
 | `src/Root/FolderListing.cs` | A folder's contents, for the right-hand pane |

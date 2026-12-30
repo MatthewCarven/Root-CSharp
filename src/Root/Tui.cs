@@ -95,40 +95,48 @@ internal sealed class MouseDecoder
     }
 }
 
-/// <summary>Colours are the terminal's own 16 (0-15), so they follow its colour scheme; -1 is
-/// the terminal's default. <c>default(Style)</c> is plain text.</summary>
+/// <summary>Colours 0-15 are the terminal's own 16, so they follow its colour scheme; -1 is
+/// the terminal's default, and <see cref="Rgb"/> makes an exact colour.
+/// <c>default(Style)</c> is plain text.</summary>
 internal readonly record struct Style
 {
     // The colour plus one, so that the all-zero default(Style) means the terminal's own colours.
-    private readonly byte _fg;
-    private readonly byte _bg;
+    private readonly int _fg;
+    private readonly int _bg;
 
-    public Style(int Fg = -1, int Bg = -1, bool Bold = false, bool Reverse = false)
+    public Style(int Fg = -1, int Bg = -1, bool Bold = false, bool Reverse = false, bool Underline = false)
     {
-        _fg = (byte)(Fg + 1);
-        _bg = (byte)(Bg + 1);
+        _fg = Fg + 1;
+        _bg = Bg + 1;
         this.Bold = Bold;
         this.Reverse = Reverse;
+        this.Underline = Underline;
     }
 
     public int Fg
     {
         get => _fg - 1;
-        init => _fg = (byte)(value + 1);
+        init => _fg = value + 1;
     }
 
     public int Bg
     {
         get => _bg - 1;
-        init => _bg = (byte)(value + 1);
+        init => _bg = value + 1;
     }
 
     public bool Bold { get; init; }
     public bool Reverse { get; init; }
+    public bool Underline { get; init; }
 
     public const int Black = 0, Red = 1, Green = 2, Yellow = 3, Blue = 4, Magenta = 5, Cyan = 6, White = 7;
     public const int Grey = 8, BrightRed = 9, BrightGreen = 10, BrightYellow = 11, BrightBlue = 12;
     public const int BrightMagenta = 13, BrightCyan = 14, BrightWhite = 15;
+
+    private const int RgbFlag = 0x1000000;
+
+    /// <summary>An exact colour, 0xRRGGBB, which doesn't follow the terminal's scheme.</summary>
+    public static int Rgb(int rgb) => RgbFlag | (rgb & 0xFFFFFF);
 
     public static readonly Style Plain = default;
 
@@ -137,13 +145,24 @@ internal readonly record struct Style
         var sb = new StringBuilder("\x1b[0");
         if (Bold)
             sb.Append(";1");
+        if (Underline)
+            sb.Append(";4");
         if (Reverse)
             sb.Append(";7");
-        if (Fg >= 0)
-            sb.Append(';').Append(Fg < 8 ? 30 + Fg : 90 + Fg - 8);
-        if (Bg >= 0)
-            sb.Append(';').Append(Bg < 8 ? 40 + Bg : 100 + Bg - 8);
+        Colour(sb, Fg, 30, 90, 38);
+        Colour(sb, Bg, 40, 100, 48);
         return sb.Append('m').ToString();
+    }
+
+    private static void Colour(StringBuilder sb, int colour, int basic, int bright, int exact)
+    {
+        if (colour < 0)
+            return;
+        if ((colour & RgbFlag) != 0)
+            sb.Append(';').Append(exact).Append(";2;").Append((colour >> 16) & 0xFF)
+                .Append(';').Append((colour >> 8) & 0xFF).Append(';').Append(colour & 0xFF);
+        else
+            sb.Append(';').Append(colour < 8 ? basic + colour : bright + colour - 8);
     }
 }
 
@@ -310,27 +329,29 @@ internal sealed class Canvas
         return clip == Clip.End ? body + "…" : "…" + body;
     }
 
-    /// <summary>A box with single lines, and an optional title set into its top edge.</summary>
+    /// <summary>A box with single lines (heavy ones if <paramref name="heavy"/>), and an
+    /// optional title set into its top edge.</summary>
     public void Box(int x, int y, int w, int h, Style style, string? title = null, Style? titleStyle = null,
-        Clip titleClip = Clip.End)
+        Clip titleClip = Clip.End, bool heavy = false)
     {
         if (w < 2 || h < 2)
             return;
         var right = x + w - 1;
         var bottom = y + h - 1;
-        Put(x, y, "┌", style);
-        Put(right, y, "┐", style);
-        Put(x, bottom, "└", style);
-        Put(right, bottom, "┘", style);
+        var (across, down) = heavy ? ("━", "┃") : ("─", "│");
+        Put(x, y, heavy ? "┏" : "┌", style);
+        Put(right, y, heavy ? "┓" : "┐", style);
+        Put(x, bottom, heavy ? "┗" : "└", style);
+        Put(right, bottom, heavy ? "┛" : "┘", style);
         for (var xx = x + 1; xx < right; xx++)
         {
-            Put(xx, y, "─", style);
-            Put(xx, bottom, "─", style);
+            Put(xx, y, across, style);
+            Put(xx, bottom, across, style);
         }
         for (var yy = y + 1; yy < bottom; yy++)
         {
-            Put(x, yy, "│", style);
-            Put(right, yy, "│", style);
+            Put(x, yy, down, style);
+            Put(right, yy, down, style);
         }
         if (!string.IsNullOrEmpty(title) && w > 6)
             Put(x + 2, y, $" {title} ", titleStyle ?? style, right - 1, titleClip);

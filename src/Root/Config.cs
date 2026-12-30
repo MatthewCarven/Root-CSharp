@@ -14,6 +14,14 @@ internal sealed class Config
     public int RecentLimit { get; init; } = 10;
     public bool ShowHidden { get; init; }
 
+    /// <summary>The built-in theme <c>theme</c> names, as <see cref="Theme.Name"/> spells
+    /// it, or null when the file names none.</summary>
+    public string? ThemeName { get; init; }
+
+    /// <summary>The <c>[colors]</c> table: parts of the theme (as <see cref="Theme.Parts"/>
+    /// names them) and their colours, in file order.</summary>
+    public IReadOnlyList<(string Part, int Colour)> Colors { get; init; } = [];
+
     public const string DefaultText = """
         # root config file
 
@@ -31,6 +39,22 @@ internal sealed class Config
 
         # Whether to show folders whose names start with a dot.
         show_hidden = false
+
+        # The picker's colours: "dark", "light" (for light backgrounds), "mono" (no
+        # colour) or "high contrast". With no theme here it's "dark", or "mono" when
+        # the NO_COLOR environment variable is set.
+        # theme = "dark"
+
+        # Single parts of the theme in your own colours. A colour is one of the
+        # terminal's own, which follow its colour scheme (black, red, green, yellow,
+        # blue, magenta, cyan, white, grey, and "bright" ones such as "bright blue"),
+        # "default" for the terminal's text colour, or an exact "#rrggbb".
+        # The parts: text, dim, border, active_border, title, prompt, folder, key,
+        # note, error, bookmark, recent, found, subfolder, selection and
+        # selection_unfocused (those two colour the highlighted row's background).
+        # [colors]
+        # folder = "bright blue"
+        # border = "#5f87af"
 
         """;
 
@@ -64,8 +88,55 @@ internal sealed class Config
             MaxResults = Math.Max(0, Int(t, "max_results", 50, fileName)),
             RecentLimit = Math.Max(0, Int(t, "recent_limit", 10, fileName)),
             ShowHidden = Bool(t, "show_hidden", false, fileName),
+            ThemeName = ThemeSetting(t, fileName),
+            Colors = ColorsTable(t, fileName),
         };
     }
+
+    private static string? ThemeSetting(Dictionary<string, object> t, string file) =>
+        t.GetValueOrDefault("theme") switch
+        {
+            null => null,
+            string s when Theme.Named(s) is { } theme => theme.Name,
+            var other => throw new RootException(
+                $"{file}: theme should be {OneOf(Theme.BuiltIn.Select(b => b.Name))}, not {Shown(other)}"),
+        };
+
+    /// <summary>[colors], or [colours] for those who spell it so.</summary>
+    private static List<(string, int)> ColorsTable(Dictionary<string, object> t, string file)
+    {
+        var colours = new List<(string, int)>();
+        var keys = new[] { "colors", "colours" }.Where(t.ContainsKey).ToList();
+        if (keys.Count > 1)
+            throw new RootException($"{file}: has both [colors] and [colours]; keep one");
+        if (keys.Count == 0)
+            return colours;
+        var key = keys[0];
+        if (t[key] is not Dictionary<string, object> table)
+            throw WrongType(file, key, $"a table, [{key}]", t[key]);
+        foreach (var (name, value) in table)
+        {
+            var part = Theme.PartName(name) ?? throw new RootException(
+                $"{file}: [{key}] has no part called {Shown(name)}. The parts are {string.Join(", ", Theme.Parts)}.");
+            if (value is not string text || Theme.ParseColour(text) is not { } colour)
+                throw new RootException(
+                    $"{file}: [{key}] {name} should be a colour such as \"bright blue\" or \"#5f87af\", not {Shown(value)}");
+            if (colour < 0 && part.StartsWith("selection", StringComparison.Ordinal))
+                throw new RootException(
+                    $"{file}: [{key}] {name} needs a colour: \"default\" would leave the highlighted row unmarked");
+            colours.Add((part, colour));
+        }
+        return colours;
+    }
+
+    private static string OneOf(IEnumerable<string> names)
+    {
+        var quoted = names.Select(n => $"\"{n}\"").ToList();
+        return string.Join(", ", quoted[..^1]) + " or " + quoted[^1];
+    }
+
+    private static string Shown(object value) =>
+        value is string s ? $"\"{s}\"" : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
 
     /// <summary>Search roots with ~ and %VARIABLES% expanded.</summary>
     public IEnumerable<string> ExpandedSearchRoots() =>

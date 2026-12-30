@@ -56,7 +56,12 @@ right.
       He didn't say in which terminals.
 - [ ] Matthew copies `publish\root.exe` over `%LOCALAPPDATA%\Programs\root\root.exe` when
       he wants the mouse in his everyday shells. The wrappers don't change.
-- [ ] Theme / colours setting.
+- [x] Theme / colours setting (2026-12-30), as Matthew chose it: `theme = "dark"`,
+      `"light"`, `"mono"` or `"high contrast"` in config.toml, and a `[colors]` table for
+      single parts, in the terminal's 16 colour names or `#rrggbb`. `NO_COLOR` gives mono
+      when the file names no theme. See README "Colours" and WORKLOG.
+- [ ] Matthew tries the themes with `publish\root.exe`. Not yet seen on a real screen:
+      `light` on a light background, and the heavy lines of `mono` and `high contrast`.
 
 ## Later, maybe
 

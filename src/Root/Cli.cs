@@ -63,6 +63,9 @@ internal static class Cli
         Esc to quit. With the mouse: click to highlight, double-click to go (or open a
         file), and the wheel scrolls.
 
+        Colours: theme = "dark", "light", "mono" or "high contrast" in config.toml, and
+        a [colors] table there for single parts (see `root config` for where it is).
+
         """;
 
     private sealed class UsageError(string message) : Exception(message);
@@ -231,7 +234,8 @@ internal static class Cli
         var bookmarks = Bookmarks.Load(ctx.Paths.BookmarksFile);
         var history = History.Load(ctx.Paths.HistoryFile);
         var start = Directory.Exists(ctx.Cwd) ? PathUtil.Resolve(ctx.Cwd) : PathUtil.Home;
-        var picker = new Picker(config, bookmarks, history, start, Launcher.Open);
+        var theme = Theme.For(config, Environment.GetEnvironmentVariable("NO_COLOR"));
+        var picker = new Picker(config, bookmarks, history, start, Launcher.Open, theme);
         using (var term = Terminal.Open())
         {
             while (!picker.Done)

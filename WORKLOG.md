@@ -334,3 +334,50 @@ plain console window. Matthew tries it with `. .\publish\try-root.ps1`.
 **2026-12-30:** Matthew tried the published build: "All good i believe". He didn't say
 which terminals he used. His installed root is still the old one until he copies
 `publish\root.exe` over it.
+
+## 2026-12-30: colour themes
+
+Matthew chose named themes with single parts changed in config.toml, all four built-in
+themes (dark, light, mono, high contrast), and colours as the terminal's 16 names or an
+exact `#rrggbb`.
+
+**How it works:**
+- `theme = "light"` (case, spaces, hyphens and underscores don't matter) picks a built-in
+  theme. `dark` is the look root had before.
+- `[colors]` (or `[colours]`) changes one part at a time. There are 16 parts, from `text`
+  to `selection_unfocused`; README "Colours" lists them. A part keeps its theme's bold when
+  its colour changes. The two selection parts become a background colour in place of
+  reverse video or the underline, and can't be `default`, which would hide the
+  highlighted row.
+- With no theme in the file, `NO_COLOR` (no-color.org) gives `mono`. A theme in the file
+  wins over it, as that page asks.
+- `mono` and `high contrast` draw heavy lines (┏━┓) round the box that has focus, since
+  mono has no colour to show it. Consolas and Cascadia have those characters; Lucida
+  Console doesn't (checked with GlyphTypeface).
+- An unknown theme, part or colour stops root with a message naming the file and the
+  setting, the same as a setting of the wrong kind. The Python version reads config.toml
+  with `data.get`, so it ignores both new settings, and the two versions can still share
+  the file. The default config.toml written on first run has both settings, commented out.
+
+**The code:**
+- `Theme.cs`: the four themes, `ParseColour`, `For` (theme, colours and `NO_COLOR`), `With`
+  (one part changed) and `Highlight` (a style on a highlighted row).
+- `Tui.cs`: `Style` holds exact colours (`Style.Rgb`, written as `38;2;r;g;b`) and an
+  underline; `Box` can draw heavy lines.
+- `Config.cs`: reads `theme` and `[colors]`, and checks them as it reads.
+- `Picker.cs`: draws from its `Theme` (dark when it's given none). `Cli.cs` builds the
+  theme from config.toml and `NO_COLOR`.
+
+**Tests:** 351, all passing. New ones cover:
+- every colour name, exact colours, and strings that aren't colours;
+- the theme names, the part names, and that each part changes its own piece;
+- every config error;
+- each theme's colours on the drawn screen, and heavy lines following the focus;
+- that the default config's commented example works once uncommented;
+- a ConPTY run of root.exe with a theme and an exact colour, then with `NO_COLOR`, then
+  with neither;
+- a ConPTY run with an unknown theme, which exits 1 with the message.
+
+The ConPTY tests now take `NO_COLOR` out of root's environment, so a runner that sets it
+can't change their colours. The native exe passes all 13 ConPTY tests. It's published to
+`publish\`, and it reads Matthew's real config.toml, which names no theme.

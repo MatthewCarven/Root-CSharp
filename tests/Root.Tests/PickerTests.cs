@@ -15,12 +15,12 @@ public class PickerTests
         public Bookmarks Bookmarks => Bookmarks.Load(Tmp.Paths.BookmarksFile);
         public History History => History.Load(Tmp.Paths.HistoryFile);
 
-        public Picker Picker(string? start = null) =>
-            new(new Config(), Bookmarks, History, start ?? Tmp.Root, path =>
+        public Picker Picker(string? start = null, Theme? theme = null, Config? config = null) =>
+            new(config ?? new Config(), Bookmarks, History, start ?? Tmp.Root, path =>
             {
                 Opened.Add(path);
                 return OpenError;
-            });
+            }, theme);
 
         public void Dispose() => Tmp.Dispose();
     }
@@ -731,6 +731,157 @@ public class PickerTests
         Click(p, Find(p, "f08.txt", 80, 12));
         Assert.Equal("f08.txt", p.Listing[p.PaneSelected].Name);
         Assert.Contains("f06.txt", Screen(p, 80, 12)); // a click doesn't move the view
+    }
+
+    private static Canvas Draw(Picker p, int width = 80, int height = 16)
+    {
+        var c = new Canvas(width, height);
+        p.Render(c);
+        return c;
+    }
+
+    private static Style StyleAt(Canvas c, string text, int y = -1)
+    {
+        for (var row = 0; row < c.Height; row++)
+        {
+            if (y >= 0 && row != y)
+                continue;
+            var x = c.Row(row).IndexOf(text, StringComparison.Ordinal);
+            if (x >= 0)
+                return c.CellStyle(x, row);
+        }
+        throw new Xunit.Sdk.XunitException($"{text} isn't on the screen");
+    }
+
+    [Fact]
+    public void Without_a_theme_the_picker_draws_in_dark()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var c = Draw(s.Picker());
+        Assert.Equal(Theme.Dark.ActiveBorder, c.CellStyle(0, 0));
+        Assert.Equal(Theme.Dark.Title, StyleAt(c, "root", 0));
+        Assert.Equal(Theme.Highlight(Theme.Dark.Subfolder, Theme.Dark.Selection), StyleAt(c, @"> alpha\"));
+    }
+
+    [Fact]
+    public void The_picker_draws_in_its_theme_and_heavy_lines_mark_the_focus()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var t = Theme.HighContrast;
+        var p = s.Picker(theme: t);
+        var c = Draw(p);
+        Assert.StartsWith("┏━ root ━", c.Row(0));
+        Assert.StartsWith("┏━", c.Row(3)); // the list has focus with the search box
+        Assert.Contains("┌─ alpha ─", c.Row(3)); // the pane hasn't
+        Assert.Equal(t.ActiveBorder, c.CellStyle(0, 0));
+        Assert.Equal(t.Border, StyleAt(c, "┌─ alpha"));
+        Assert.Equal(t.Title, StyleAt(c, "root", 0));
+        Assert.Equal(t.Prompt, StyleAt(c, "›"));
+        Assert.Equal(t.Dim, StyleAt(c, "type to search"));
+        Assert.Equal(t.Strong, StyleAt(c, "..")); // the ".." row
+        Assert.Equal(t.Dim, StyleAt(c, "up a level"));
+        Assert.Equal(Theme.Highlight(t.Subfolder, t.Selection), StyleAt(c, @"> alpha\"));
+        Assert.Equal(Theme.Highlight(t.Text, t.Selection), StyleAt(c, @"alpha\", 6));
+        Assert.Equal(t.Subfolder, StyleAt(c, @"> beta\"));
+        Assert.Equal(t.Text, StyleAt(c, @"beta\"));
+        Assert.Equal(t.Folder, StyleAt(c, @"sub\"));
+        Assert.Equal(t.Text, StyleAt(c, "notes.txt"));
+        Assert.Equal(t.Key, StyleAt(c, "Enter", 15));
+        Assert.Equal(t.Dim, StyleAt(c, "go", 15));
+
+        Press(p, KeyPress.Tab); // focus to the pane
+        c = Draw(p);
+        Assert.StartsWith("┌─ root ─", c.Row(0));
+        Assert.StartsWith("┌─", c.Row(3));
+        Assert.Contains("┏━ alpha ━", c.Row(3));
+        Assert.Equal(t.ActiveBorder, StyleAt(c, "┏━ alpha"));
+        Assert.Equal(Theme.Highlight(t.Subfolder, t.SelectionUnfocused), StyleAt(c, @"> alpha\"));
+        Assert.Equal(Theme.Highlight(t.Folder, t.Selection), StyleAt(c, @"sub\"));
+        Assert.Equal(t.Text, StyleAt(c, "notes.txt"));
+    }
+
+    [Fact]
+    public void Mono_draws_without_colour_and_underlines_the_list_while_the_pane_has_focus()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var p = s.Picker(theme: Theme.Mono);
+        foreach (var focusPane in new[] { false, true })
+        {
+            if (focusPane)
+                Press(p, KeyPress.Tab);
+            var c = Draw(p);
+            for (var y = 0; y < c.Height; y++)
+            for (var x = 0; x < c.Width; x++)
+            {
+                Assert.Equal(-1, c.CellStyle(x, y).Fg);
+                Assert.Equal(-1, c.CellStyle(x, y).Bg);
+            }
+        }
+        var after = Draw(p);
+        Assert.True(StyleAt(after, @"> alpha\").Underline);
+        Assert.True(StyleAt(after, @"sub\").Reverse);
+    }
+
+    [Fact]
+    public void Each_kind_of_folder_has_its_own_mark_colour()
+    {
+        using var s = new Setup();
+        var code = s.Tmp.Dir("code");
+        s.Tmp.Dir("code", "found-me");
+        var b = s.Bookmarks;
+        b.Add("mark", s.Tmp.Dir("bookmarked"));
+        b.Save();
+        var h = s.History;
+        h.Visit(s.Tmp.Dir("visited"));
+        h.Save();
+        var t = Theme.Dark.With("bookmark", Style.Rgb(1)).With("recent", Style.Rgb(2))
+            .With("found", Style.Rgb(3)).With("subfolder", Style.Rgb(4));
+        var p = s.Picker(theme: t, config: new Config { SearchRoots = [Path.Join(code, "*")] });
+        var c = Draw(p, 120, 20);
+        Assert.Equal(Style.Rgb(1), StyleAt(c, "* mark").Fg);
+        Assert.Equal(Style.Rgb(2), StyleAt(c, "~ ").Fg);
+        Assert.Equal(Style.Rgb(4), StyleAt(c, @"> code\").Fg);
+        Type(p, "found");
+        c = Draw(p, 120, 20);
+        Assert.Equal(Style.Rgb(3), StyleAt(c, "? ").Fg);
+    }
+
+    [Fact]
+    public void A_selection_colour_from_the_file_fills_the_highlighted_row()
+    {
+        var (s, _, _) = PaneSetup();
+        using var _s = s;
+        var t = Theme.Dark.With("selection", Style.Rgb(0x203040));
+        var c = Draw(s.Picker(theme: t));
+        var y = c.Row(6).Contains(@"> alpha\") ? 6 : throw new InvalidOperationException(c.Row(6));
+        Assert.All(Enumerable.Range(1, 46), x => Assert.Equal(Style.Rgb(0x203040), c.CellStyle(x, y).Bg));
+        Assert.False(c.CellStyle(5, y).Reverse);
+        Assert.Equal(-1, c.CellStyle(5, y + 1).Bg);
+    }
+
+    [Fact]
+    public void Messages_are_drawn_as_notes_or_errors()
+    {
+        using var s = new Setup();
+        var b = s.Bookmarks;
+        b.Add("here", s.Tmp.Dir("here"));
+        b.Add("gone", s.Tmp.Dir("gone"));
+        b.Save();
+        Directory.Delete(Path.Join(s.Tmp.Root, "gone"));
+        var t = Theme.Dark.With("note", Style.Rgb(5)).With("error", Style.Rgb(6));
+        var p = s.Picker(theme: t);
+        Type(p, "here");
+        p.Handle(KeyPress.CtrlKey('b'));
+        Assert.False(p.MessageIsError);
+        Assert.Equal(Style.Rgb(5), StyleAt(Draw(p), "already a bookmark", 15).Fg);
+        p = s.Picker(theme: t);
+        Type(p, "gone");
+        Press(p, KeyPress.Enter);
+        Assert.True(p.MessageIsError);
+        Assert.Equal(Style.Rgb(6), StyleAt(Draw(p), p.Message![..5], 15).Fg);
     }
 
     [Fact]

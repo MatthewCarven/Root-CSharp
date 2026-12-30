@@ -43,11 +43,14 @@ public class PickerConsoleTests
         return Path.Join(dir, "root.exe");
     }
 
-    private static Dictionary<string, string?> Env(TempDir tmp) => new() { ["ROOT_CONFIG_DIR"] = tmp.Paths.ConfigDir };
+    // NO_COLOR is taken out so the picker draws in its usual colours whatever the runner has set.
+    private static Dictionary<string, string?> Env(TempDir tmp) =>
+        new() { ["ROOT_CONFIG_DIR"] = tmp.Paths.ConfigDir, ["NO_COLOR"] = null };
 
-    private static ConPty StartRoot(TempDir tmp, int width = 90, int height = 20)
+    private static ConPty StartRoot(TempDir tmp, int width = 90, int height = 20,
+        Dictionary<string, string?>? env = null)
     {
-        var pty = ConPty.Start($"\"{RootExe}\"", tmp.Root, width, height, Env(tmp));
+        var pty = ConPty.Start($"\"{RootExe}\"", tmp.Root, width, height, env ?? Env(tmp));
         pty.Expect("type to search");
         return pty;
     }
@@ -71,6 +74,55 @@ public class PickerConsoleTests
         Done(pty, 130);
         Assert.False(pty.Look(s => s.Contains("type to search")), pty.Text());
         Assert.False(File.Exists(tmp.Paths.HistoryFile));
+    }
+
+    [Fact]
+    public void The_theme_and_colours_in_config_toml_reach_the_screen_and_NO_COLOR_means_mono()
+    {
+        using var tmp = new TempDir();
+        tmp.Dir("alpha");
+        tmp.Paths.EnsureDir();
+        File.WriteAllText(tmp.Paths.ConfigFile, "theme = \"high contrast\"\n[colors]\ntitle = \"#ff8000\"\n");
+        using (var pty = StartRoot(tmp))
+        {
+            Assert.True(pty.Look(s => s.Row(0).StartsWith("┏━ root ━", StringComparison.Ordinal)), pty.Text());
+            Assert.Equal(0xFF8000, pty.Look(s => s.At(s.Row(0).IndexOf("root", StringComparison.Ordinal), 0).Fg));
+            pty.Send(ConPty.Escape);
+            Done(pty, 130);
+        }
+
+        File.WriteAllText(tmp.Paths.ConfigFile, "show_hidden = false\n");
+        var env = Env(tmp);
+        env["NO_COLOR"] = "1";
+        using (var pty = StartRoot(tmp, env: env))
+        {
+            Assert.True(pty.Look(s => s.Row(0).StartsWith("┏━ root ━", StringComparison.Ordinal)), pty.Text());
+            Assert.Equal(VtScreen.DefaultFg, pty.Look(s => s.At(0, 0).Fg));
+            pty.Send(ConPty.Escape);
+            Done(pty, 130);
+        }
+
+        // Without either, the usual cyan line round the search box.
+        using (var pty = StartRoot(tmp))
+        {
+            Assert.True(pty.Look(s => s.Row(0).StartsWith("┌─ root ─", StringComparison.Ordinal)), pty.Text());
+            Assert.Equal(VtScreen.Basic(Style.Cyan), pty.Look(s => s.At(0, 0).Fg));
+            pty.Send(ConPty.Escape);
+            Done(pty, 130);
+        }
+    }
+
+    [Fact]
+    public void A_theme_root_doesnt_know_is_named_and_the_picker_doesnt_open()
+    {
+        using var tmp = new TempDir();
+        tmp.Paths.EnsureDir();
+        File.WriteAllText(tmp.Paths.ConfigFile, "theme = \"neon\"\n");
+        using var pty = ConPty.Start($"\"{RootExe}\"", tmp.Root, 300, 20, Env(tmp)); // wide enough not to wrap
+        Done(pty, 1);
+        Assert.Contains("config.toml: theme should be \"dark\", \"light\", \"mono\" or \"high contrast\", not \"neon\"",
+            pty.Text());
+        Assert.False(pty.Look(s => s.AlternateScreen));
     }
 
     [Fact]

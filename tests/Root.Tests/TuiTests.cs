@@ -139,6 +139,27 @@ public class TuiTests
     }
 
     [Fact]
+    public void Style_writes_exact_colours_and_underline()
+    {
+        static string Show(string s) => s.Replace("\x1b", "ESC");
+        Assert.Equal("ESC[0;1;4;38;2;95;135;175;48;2;0;0;0m",
+            Show(new Style(Style.Rgb(0x5F87AF), Style.Rgb(0), Bold: true, Underline: true).Sgr()));
+        Assert.Equal("ESC[0;4;7;100m", Show(new Style(Bg: Style.Grey, Reverse: true, Underline: true).Sgr()));
+        Assert.Equal("ESC[0;38;2;255;255;255m", Show(new Style(Style.Rgb(0xFFFFFF)).Sgr()));
+        Assert.Equal(Style.Rgb(0x5F87AF), new Style(Style.Rgb(0x5F87AF)).Fg);
+    }
+
+    [Fact]
+    public void Box_can_have_heavy_lines()
+    {
+        var c = new Canvas(12, 3);
+        c.Box(0, 0, 12, 3, Style.Plain, "hi", heavy: true);
+        Assert.Equal("┏━ hi ━━━━━┓", c.Row(0));
+        Assert.Equal("┃          ┃", c.Row(1));
+        Assert.Equal("┗━━━━━━━━━━┛", c.Row(2));
+    }
+
+    [Fact]
     public void KeyPress_tells_ctrl_chords_from_altgr_and_text()
     {
         Assert.True(KeyPress.CtrlKey('b').IsCtrl('b'));

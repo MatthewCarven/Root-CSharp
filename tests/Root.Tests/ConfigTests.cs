@@ -57,6 +57,70 @@ public class ConfigTests
     }
 
     [Fact]
+    public void Reads_the_theme_and_its_colours()
+    {
+        var cfg = Config.Parse("""
+            theme = "High-Contrast"
+
+            [colors]
+            folder = "bright blue"
+            Active_Border = "#5f87af"
+            """, "config.toml");
+        Assert.Equal("high contrast", cfg.ThemeName);
+        Assert.Equal([("folder", Style.BrightBlue), ("active_border", Style.Rgb(0x5F87AF))], cfg.Colors);
+    }
+
+    [Fact]
+    public void Colours_can_be_spelt_the_british_way()
+    {
+        var cfg = Config.Parse("[colours]\nnote = \"cyan\"\n", "config.toml");
+        Assert.Equal([("note", Style.Cyan)], cfg.Colors);
+        Assert.Null(cfg.ThemeName);
+    }
+
+    [Fact]
+    public void Without_them_there_is_no_theme_and_no_colours()
+    {
+        var cfg = Config.Parse("show_hidden = false\n", "c");
+        Assert.Null(cfg.ThemeName);
+        Assert.Empty(cfg.Colors);
+    }
+
+    [Fact]
+    public void The_default_files_theme_example_works_once_uncommented()
+    {
+        var text = Config.DefaultText
+            .Replace("# theme = ", "theme = ")
+            .Replace("# [colors]", "[colors]")
+            .Replace("# folder = ", "folder = ")
+            .Replace("# border = ", "border = ");
+        var cfg = Config.Parse(text, "config.toml");
+        Assert.Equal("dark", cfg.ThemeName);
+        Assert.Equal([("folder", Style.BrightBlue), ("border", Style.Rgb(0x5F87AF))], cfg.Colors);
+        Assert.Equal(50, cfg.MaxResults); // and the settings above [colors] are still read
+    }
+
+    [Theory]
+    [InlineData("theme = \"neon\"", "config.toml: theme should be \"dark\", \"light\", \"mono\" or \"high contrast\", not \"neon\"")]
+    [InlineData("theme = 2", "config.toml: theme should be \"dark\", \"light\", \"mono\" or \"high contrast\", not 2")]
+    [InlineData("colors = \"cyan\"", "config.toml: colors should be a table, [colors]")]
+    [InlineData("[colors]\nbackground = \"blue\"", "config.toml: [colors] has no part called \"background\". The parts are text, dim, border,")]
+    [InlineData("[colors]\nfolder = \"pink\"", "config.toml: [colors] folder should be a colour such as \"bright blue\" or \"#5f87af\", not \"pink\"")]
+    [InlineData("[colours]\nfolder = 4", "config.toml: [colours] folder should be a colour such as")]
+    [InlineData("[colors]\nselection = \"default\"", "config.toml: [colors] selection needs a colour")]
+    [InlineData("[colors]\nSelection_Unfocused = \"default\"", "config.toml: [colors] Selection_Unfocused needs a colour")]
+    [InlineData("[colors]\nfolder = \"red\"\n[colours]\nnote = \"red\"", "config.toml: has both [colors] and [colours]")]
+    public void A_theme_or_colour_root_cant_use_is_named(string text, string start)
+    {
+        var e = Assert.Throws<RootException>(() => Config.Parse(text, "config.toml"));
+        Assert.StartsWith(start, e.Message);
+    }
+
+    [Fact]
+    public void Default_is_a_colour_for_everything_but_the_selection() =>
+        Assert.Equal([("text", -1)], Config.Parse("[colors]\ntext = \"default\"\n", "c").Colors);
+
+    [Fact]
     public void Broken_toml_names_the_file_and_line()
     {
         var e = Assert.Throws<RootException>(() => Config.Parse("a = 1\nsearch_roots = [\"C:\\code\"]\n", @"X:\config.toml"));
